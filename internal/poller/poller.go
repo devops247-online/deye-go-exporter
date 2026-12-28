@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -58,6 +59,7 @@ type Poller struct {
 
 	// Used only by Run.
 	profile  *deye.Profile // nil until the inverter is identified; reset by any failure
+	failures int           // since the last good poll
 	slowDue  time.Time
 	counters map[string]*counter
 }
@@ -82,7 +84,6 @@ func (p *Poller) State() State { return *p.state.Load() }
 // Run polls until ctx is cancelled, then returns nil. It returns an error only for an
 // inverter that this exporter cannot decode.
 func (p *Poller) Run(ctx context.Context) error {
-	failures := 0
 	for {
 		started := time.Now()
 		err := p.poll(ctx)
@@ -90,35 +91,50 @@ func (p *Poller) Run(ctx context.Context) error {
 			return nil
 		}
 		p.observer.PollDone(time.Since(started), err)
+		if p.undecodable(err) {
+			return err
+		}
 
 		var wait time.Duration
 		if err != nil {
-			p.profile = nil
-			var unsupported *deye.UnsupportedError
-			// Once identified, the inverter cannot turn into another model: that is
-			// garbage from a restart, and worth another try.
-			if errors.As(err, &unsupported) && p.state.Load().Identity == nil {
-				return err
-			}
-			failures++
-			wait = p.backoff(failures)
-			p.log.Warn("reading the inverter failed", "error", err, "failures", failures, "retry_in", wait.Round(time.Millisecond).String())
+			wait = p.failed(err)
 		} else {
-			if failures > 0 {
-				p.log.Info("the inverter answers again", "failures", failures)
-				failures = 0
-			}
-			if !time.Now().Before(p.slowDue) {
-				p.refreshSlow(ctx)
-			}
+			p.succeeded(ctx)
 			wait = p.cfg.Interval - time.Since(started)
 		}
-
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(wait):
 		}
+	}
+}
+
+// undecodable reports whether err means a model this exporter does not support. Once
+// identified, the inverter cannot turn into another model: that is garbage from a
+// restart, and worth another try.
+func (p *Poller) undecodable(err error) bool {
+	var unsupported *deye.UnsupportedError
+	return errors.As(err, &unsupported) && p.state.Load().Identity == nil
+}
+
+// failed records a failed poll and returns how long to wait before the next one.
+func (p *Poller) failed(err error) time.Duration {
+	p.profile = nil
+	p.failures++
+	wait := p.backoff(p.failures)
+	p.log.Warn("reading the inverter failed", "error", err, "failures", p.failures, "retry_in", wait.Round(time.Millisecond).String())
+	return wait
+}
+
+// succeeded records a good poll and refreshes the settings when they are due.
+func (p *Poller) succeeded(ctx context.Context) {
+	if p.failures > 0 {
+		p.log.Info("the inverter answers again", "failures", p.failures)
+		p.failures = 0
+	}
+	if !time.Now().Before(p.slowDue) {
+		p.refreshSlow(ctx)
 	}
 }
 
@@ -209,25 +225,26 @@ func (p *Poller) decode(g *deye.Group, regs deye.Registers) ([]deye.Sample, erro
 
 // holdCounters leaves out lifetime counters that cannot be trusted yet.
 func (p *Poller) holdCounters(samples []deye.Sample) []deye.Sample {
-	kept := samples[:0]
-	for _, s := range samples {
-		if s.Field.Counter {
-			series := s.Field.Series()
-			c := p.counters[series]
-			if c == nil {
-				c = &counter{}
-				p.counters[series] = c
-			}
-			if !c.accept(s.Value, time.Now()) {
-				if c.known {
-					p.observer.InvalidValue(series)
-				}
-				continue
-			}
-		}
-		kept = append(kept, s)
+	now := time.Now()
+	return slices.DeleteFunc(samples, func(s deye.Sample) bool {
+		return s.Field.Counter && !p.acceptCounter(s, now)
+	})
+}
+
+func (p *Poller) acceptCounter(s deye.Sample, now time.Time) bool {
+	series := s.Field.Series()
+	c := p.counters[series]
+	if c == nil {
+		c = &counter{}
+		p.counters[series] = c
 	}
-	return kept
+	if c.accept(s.Value, now) {
+		return true
+	}
+	if c.known {
+		p.observer.InvalidValue(series)
+	}
+	return false
 }
 
 // accept reports whether v may be published. A counter that has counted never returns

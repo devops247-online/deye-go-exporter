@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"flag"
 	"log/slog"
 	"strings"
 	"testing"
@@ -97,12 +99,16 @@ func TestRejects(t *testing.T) {
 		{"DEYE_POLL_INTERVAL", "10", "DEYE_POLL_INTERVAL"},
 		{"DEYE_POLL_INTERVAL", "10ms", "DEYE_POLL_INTERVAL"},
 		{"DEYE_STALE_AFTER", "10s", "DEYE_STALE_AFTER"},
+		{"DEYE_STALE_AFTER", "soon", "DEYE_STALE_AFTER"},
 		{"DEYE_LOG_LEVEL", "loud", "DEYE_LOG_LEVEL"},
 	} {
 		_, err := load(with(map[string]string{tc.name: tc.value}))
 		if err == nil || !strings.Contains(err.Error(), tc.wantInError) {
 			t.Errorf("%s=%q: got %v, want an error mentioning %q", tc.name, tc.value, err, tc.wantInError)
 		}
+	}
+	if _, err := load(with(nil), "-poll-intervall", "5s"); err == nil {
+		t.Error("an unknown flag was accepted")
 	}
 	if _, err := load(with(nil), "extra"); err == nil {
 		t.Error("a stray argument was accepted")
@@ -113,5 +119,11 @@ func TestSerialIsNotEchoedInErrors(t *testing.T) {
 	_, err := load(with(map[string]string{"DEYE_LOGGER_SERIAL": "12345abc"}))
 	if err == nil || strings.Contains(err.Error(), "12345") {
 		t.Errorf("got %v, want an error without the value", err)
+	}
+}
+
+func TestHelpIsNotASettingsError(t *testing.T) {
+	if _, err := load(nil, "-help"); !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("got %v, want flag.ErrHelp", err)
 	}
 }

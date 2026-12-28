@@ -122,11 +122,8 @@ func serve(t *testing.T, conn net.Conn, transport Transport, handler Handler) {
 	for {
 		sequence, pdu, err := transport.ReadRequest(conn)
 		if err != nil {
-			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.ErrUnexpectedEOF) {
-				var netErr net.Error
-				if !errors.As(err, &netErr) {
-					t.Errorf("fake device received a bad request: %v", err)
-				}
+			if !disconnected(err) {
+				t.Errorf("fake device received a bad request: %v", err)
 			}
 			return
 		}
@@ -138,174 +135,201 @@ func serve(t *testing.T, conn net.Conn, transport Transport, handler Handler) {
 		if reply.Hangup {
 			return
 		}
-		out := slices.Clone(reply.Before)
-		if reply.LateReply != nil {
-			out = append(out, transport.FrameReply(sequence-1, reply.LateReply)...)
-		}
-		switch {
-		case reply.Raw != nil:
-			out = append(out, reply.Raw...)
-		case reply.PDU != nil:
-			out = append(out, transport.FrameReply(sequence, reply.PDU)...)
-		}
-		step := len(out)
-		if reply.Fragment {
-			step = 1
-		}
-		for chunk := range slices.Chunk(out, max(step, 1)) {
-			if _, err := conn.Write(chunk); err != nil {
-				return
-			}
-			if reply.Fragment {
-				time.Sleep(100 * time.Microsecond)
-			}
-		}
-		if reply.HangupAfter {
+		if err := send(conn, reply.encode(transport, sequence), reply.Fragment); err != nil || reply.HangupAfter {
 			return
 		}
 	}
 }
 
+// disconnected reports whether err only means that the client went away.
+func disconnected(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.As(err, &netErr)
+}
+
+// encode returns the bytes that answer the request with this sequence number.
+func (r Reply) encode(transport Transport, sequence uint16) []byte {
+	out := slices.Clone(r.Before)
+	if r.LateReply != nil {
+		out = append(out, transport.FrameReply(sequence-1, r.LateReply)...)
+	}
+	switch {
+	case r.Raw != nil:
+		out = append(out, r.Raw...)
+	case r.PDU != nil:
+		out = append(out, transport.FrameReply(sequence, r.PDU)...)
+	}
+	return out
+}
+
+func send(conn net.Conn, data []byte, fragment bool) error {
+	if !fragment {
+		_, err := conn.Write(data)
+		return err
+	}
+	for _, b := range data {
+		if _, err := conn.Write([]byte{b}); err != nil {
+			return err
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
+	return nil
+}
+
+const suiteTimeout = 5 * time.Second
+
+var (
+	suiteValues = map[uint16]uint16{100: 7, 101: 65535}
+	suiteWant   = []uint16{7, 65535}
+)
+
+// suite runs the shared checks against one transport.
+type suite struct{ transport Transport }
+
 // Run checks the behaviour shared by all transports.
 func Run(t *testing.T, transport Transport) {
-	const timeout = 5 * time.Second
-	values := map[uint16]uint16{100: 7, 101: 65535}
-	want := []uint16{7, 65535}
+	s := suite{transport}
+	t.Run("reads over one connection", s.readsOverOneConnection)
+	t.Run("fragmented reply", s.fragmentedReply)
+	t.Run("late reply is not taken as the answer", s.lateReply)
+	t.Run("exception keeps the connection", s.exceptionKeepsConnection)
+	t.Run("recovers after a malformed reply", func(t *testing.T) {
+		s.recoversAfter(t, Reply{PDU: []byte{0x03, 0x02, 0, 1}})
+	})
+	t.Run("recovers after a hangup", func(t *testing.T) { s.recoversAfter(t, Reply{Hangup: true}) })
+	t.Run("reopens a connection the device closed while idle", s.reopensIdleConnection)
+	t.Run("silent device times out", s.silentDeviceTimesOut)
+	t.Run("cancellation interrupts a read", s.cancellationInterruptsRead)
+	t.Run("nothing listening", s.nothingListening)
+}
 
-	read := func(t *testing.T, r Reader) {
-		t.Helper()
-		got, err := r.ReadHolding(t.Context(), 100, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("got %v, want %v", got, want)
-		}
+func (s suite) open(t *testing.T, timeout time.Duration, handler Handler) (Reader, *Server) {
+	t.Helper()
+	server := Start(t, s.transport, "", handler)
+	r := s.transport.New(server.Addr, timeout)
+	t.Cleanup(func() { _ = r.Close() })
+	return r, server
+}
+
+func mustRead(t *testing.T, r Reader) {
+	t.Helper()
+	got, err := r.ReadHolding(t.Context(), 100, 2)
+	if err != nil {
+		t.Fatal(err)
 	}
-	open := func(t *testing.T, timeout time.Duration, handler Handler) (Reader, *Server) {
-		t.Helper()
-		server := Start(t, transport, "", handler)
-		r := transport.New(server.Addr, timeout)
-		t.Cleanup(func() { _ = r.Close() })
-		return r, server
+	if !slices.Equal(got, suiteWant) {
+		t.Fatalf("got %v, want %v", got, suiteWant)
 	}
+}
 
-	t.Run("reads over one connection", func(t *testing.T) {
-		r, server := open(t, timeout, Registers(values))
-		for range 3 {
-			read(t, r)
-		}
-		if n := server.Accepted(); n != 1 {
-			t.Errorf("%d connections for 3 reads, want 1", n)
-		}
-	})
+func wantConnections(t *testing.T, server *Server, want int) {
+	t.Helper()
+	if n := server.Accepted(); n != want {
+		t.Errorf("%d connections, want %d", n, want)
+	}
+}
 
-	t.Run("fragmented reply", func(t *testing.T) {
-		r, _ := open(t, timeout, func(_, start, count uint16) Reply {
-			return Reply{PDU: DataPDU(start, count, values), Fragment: true}
-		})
-		read(t, r)
-	})
+func (s suite) readsOverOneConnection(t *testing.T) {
+	r, server := s.open(t, suiteTimeout, Registers(suiteValues))
+	for range 3 {
+		mustRead(t, r)
+	}
+	wantConnections(t, server, 1)
+}
 
-	t.Run("late reply is not taken as the answer", func(t *testing.T) {
-		stale := DataPDU(100, 2, map[uint16]uint16{100: 1, 101: 1})
-		r, _ := open(t, timeout, func(_, start, count uint16) Reply {
-			return Reply{LateReply: stale, PDU: DataPDU(start, count, values)}
-		})
-		got, err := r.ReadHolding(t.Context(), 100, 2)
-		if err == nil && !slices.Equal(got, want) {
-			t.Fatalf("got stale values %v", got)
-		}
+func (s suite) fragmentedReply(t *testing.T) {
+	r, _ := s.open(t, suiteTimeout, func(_, start, count uint16) Reply {
+		return Reply{PDU: DataPDU(start, count, suiteValues), Fragment: true}
 	})
+	mustRead(t, r)
+}
 
-	t.Run("exception keeps the connection", func(t *testing.T) {
-		r, server := open(t, timeout, func(_, start, count uint16) Reply {
-			if start == 0 {
-				return Reply{PDU: []byte{0x83, 0x02}}
-			}
-			return Reply{PDU: DataPDU(start, count, values)}
-		})
-		_, err := r.ReadHolding(t.Context(), 0, 1)
-		var exception *modbus.ExceptionError
-		if !errors.As(err, &exception) || exception.Code != 2 {
-			t.Fatalf("got %v, want modbus exception 2", err)
-		}
-		read(t, r)
-		if n := server.Accepted(); n != 1 {
-			t.Errorf("%d connections, want 1", n)
-		}
+func (s suite) lateReply(t *testing.T) {
+	stale := DataPDU(100, 2, map[uint16]uint16{100: 1, 101: 1})
+	r, _ := s.open(t, suiteTimeout, func(_, start, count uint16) Reply {
+		return Reply{LateReply: stale, PDU: DataPDU(start, count, suiteValues)}
 	})
+	got, err := r.ReadHolding(t.Context(), 100, 2)
+	if err == nil && !slices.Equal(got, suiteWant) {
+		t.Fatalf("got stale values %v", got)
+	}
+}
 
-	t.Run("recovers after", func(t *testing.T) {
-		for name, bad := range map[string]Reply{
-			"a malformed reply": {PDU: []byte{0x03, 0x02, 0, 1}},
-			"a hangup":          {Hangup: true},
-		} {
-			t.Run(name, func(t *testing.T) {
-				var calls atomic.Int32
-				r, server := open(t, timeout, func(_, start, count uint16) Reply {
-					if calls.Add(1) == 1 {
-						return bad
-					}
-					return Reply{PDU: DataPDU(start, count, values)}
-				})
-				if got, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
-					t.Fatalf("got %v, want an error", got)
-				}
-				read(t, r)
-				if n := server.Accepted(); n != 2 {
-					t.Errorf("%d connections, want a new one after the error", n)
-				}
-			})
+func (s suite) exceptionKeepsConnection(t *testing.T) {
+	r, server := s.open(t, suiteTimeout, func(_, start, count uint16) Reply {
+		if start == 0 {
+			return Reply{PDU: []byte{0x83, 0x02}}
 		}
+		return Reply{PDU: DataPDU(start, count, suiteValues)}
 	})
+	_, err := r.ReadHolding(t.Context(), 0, 1)
+	var exception *modbus.ExceptionError
+	if !errors.As(err, &exception) || exception.Code != 2 {
+		t.Fatalf("got %v, want modbus exception 2", err)
+	}
+	mustRead(t, r)
+	wantConnections(t, server, 1)
+}
 
-	t.Run("reopens a connection the device closed while idle", func(t *testing.T) {
-		r, server := open(t, timeout, func(_, start, count uint16) Reply {
-			return Reply{PDU: DataPDU(start, count, values), HangupAfter: true}
-		})
-		for range 3 {
-			read(t, r)
-			time.Sleep(20 * time.Millisecond) // lets the close arrive
+// recoversAfter answers the first request with bad and expects an error, then a new connection.
+func (s suite) recoversAfter(t *testing.T, bad Reply) {
+	var calls atomic.Int32
+	r, server := s.open(t, suiteTimeout, func(_, start, count uint16) Reply {
+		if calls.Add(1) == 1 {
+			return bad
 		}
-		if n := server.Accepted(); n != 3 {
-			t.Errorf("%d connections for 3 reads, want 3", n)
-		}
+		return Reply{PDU: DataPDU(start, count, suiteValues)}
 	})
+	if got, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
+		t.Fatalf("got %v, want an error", got)
+	}
+	mustRead(t, r)
+	wantConnections(t, server, 2)
+}
 
-	t.Run("silent device times out", func(t *testing.T) {
-		r, _ := open(t, 50*time.Millisecond, func(_, _, _ uint16) Reply { return Reply{} })
-		start := time.Now()
-		if _, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
-			t.Fatal("want a timeout error")
-		}
-		if elapsed := time.Since(start); elapsed > time.Second {
-			t.Errorf("gave up after %v, want about 50ms", elapsed)
-		}
+func (s suite) reopensIdleConnection(t *testing.T) {
+	r, server := s.open(t, suiteTimeout, func(_, start, count uint16) Reply {
+		return Reply{PDU: DataPDU(start, count, suiteValues), HangupAfter: true}
 	})
+	for range 3 {
+		mustRead(t, r)
+		time.Sleep(20 * time.Millisecond) // lets the close arrive
+	}
+	wantConnections(t, server, 3)
+}
 
-	t.Run("cancellation interrupts a read", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		var cancelled atomic.Int64
-		r, _ := open(t, time.Minute, func(_, _, _ uint16) Reply {
-			cancelled.Store(time.Now().UnixNano())
-			cancel()
-			return Reply{}
-		})
-		_, err := r.ReadHolding(ctx, 100, 2)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("got %v, want context.Canceled", err)
-		}
-		if delay := time.Since(time.Unix(0, cancelled.Load())); delay > 100*time.Millisecond {
-			t.Errorf("returned %v after cancellation, want at most 100ms", delay)
-		}
-	})
+func (s suite) silentDeviceTimesOut(t *testing.T) {
+	r, _ := s.open(t, 50*time.Millisecond, func(_, _, _ uint16) Reply { return Reply{} })
+	start := time.Now()
+	if _, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
+		t.Fatal("want a timeout error")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("gave up after %v, want about 50ms", elapsed)
+	}
+}
 
-	t.Run("nothing listening", func(t *testing.T) {
-		r, server := open(t, timeout, Registers(values))
-		server.Stop()
-		if _, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
-			t.Fatal("want a connection error")
-		}
+func (s suite) cancellationInterruptsRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var cancelled atomic.Int64
+	r, _ := s.open(t, time.Minute, func(_, _, _ uint16) Reply {
+		cancelled.Store(time.Now().UnixNano())
+		cancel()
+		return Reply{}
 	})
+	_, err := r.ReadHolding(ctx, 100, 2)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	if delay := time.Since(time.Unix(0, cancelled.Load())); delay > 100*time.Millisecond {
+		t.Errorf("returned %v after cancellation, want at most 100ms", delay)
+	}
+}
+
+func (s suite) nothingListening(t *testing.T) {
+	r, server := s.open(t, suiteTimeout, Registers(suiteValues))
+	server.Stop()
+	if _, err := r.ReadHolding(t.Context(), 100, 2); err == nil {
+		t.Fatal("want a connection error")
+	}
 }

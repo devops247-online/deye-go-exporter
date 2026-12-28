@@ -207,6 +207,32 @@ func TestPartialFailureKeepsPreviousState(t *testing.T) {
 	}
 }
 
+func TestUnknownPowerUnitFailsThePoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := start(t, newDevice())
+		f.device.values[54], f.device.values[184] = 7, 10
+		pass(10 * time.Second)
+		wantSOC(t, f, 90)
+		if f.seen.bad != 1 {
+			t.Errorf("%d failed polls, want 1", f.seen.bad)
+		}
+	})
+}
+
+func TestImplausibleValueIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDevice()
+		d.values[184] = 250
+		f := start(t, d)
+		if got, ok := value(f.State().Fast, "deye_battery_soc_percent"); ok {
+			t.Errorf("SOC published as %v", got)
+		}
+		if f.seen.invalid["deye_battery_soc_percent"] != 1 || f.seen.good != 1 {
+			t.Errorf("invalid = %v after %d good polls, want the SOC once in one poll", f.seen.invalid, f.seen.good)
+		}
+	})
+}
+
 func TestSlowFailureDoesNotAffectMeasurements(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDevice()

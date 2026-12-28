@@ -3,6 +3,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -51,14 +52,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	var output bytes.Buffer
 	flags := flag.NewFlagSet("deye-go-exporter", flag.ContinueOnError)
 	flags.SetOutput(&output)
-	fromFlags := make(map[string]*string, len(settings))
-	for _, s := range settings {
-		usage := s.usage + "; env " + s.env
-		if s.fallback != "" {
-			usage += ", default " + s.fallback
-		}
-		fromFlags[s.env] = flags.String(s.flag, "", usage)
-	}
+	fromFlags := defineSettings(flags)
 	probe := flags.Bool("probe", false, "read the inverter once, print registers and values, exit")
 	version := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
@@ -70,76 +64,109 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if flags.NArg() > 0 {
 		return Config{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-
 	if *version {
 		return Config{Version: true}, nil
 	}
 
 	values := make(map[string]string, len(settings))
 	for _, s := range settings {
-		value := *fromFlags[s.env]
-		if value == "" {
-			value = getenv(s.env)
-		}
-		if value == "" {
-			value = s.fallback
-		}
-		values[s.env] = value
+		values[s.env] = cmp.Or(*fromFlags[s.env], getenv(s.env), s.fallback)
 	}
 	cfg, err := parse(values)
 	cfg.Probe = *probe
 	return cfg, err
 }
 
-func parse(values map[string]string) (Config, error) {
-	cfg := Config{Transport: values["DEYE_TRANSPORT"], ListenAddr: values["DEYE_LISTEN_ADDR"]}
-
-	var defaultPort string
-	switch cfg.Transport {
-	case TransportSolarman:
-		defaultPort = "8899"
-	case "modbus-tcp":
-		return cfg, errors.New("DEYE_TRANSPORT: modbus-tcp is not supported yet, use solarman")
-	default:
-		return cfg, fmt.Errorf("DEYE_TRANSPORT: unknown transport %q, use solarman", cfg.Transport)
-	}
-
-	var err error
-	if cfg.Addr, err = withPort(values["DEYE_ADDR"], defaultPort); err != nil {
-		return cfg, fmt.Errorf("DEYE_ADDR: %w", err)
-	}
-
-	if cfg.Transport == TransportSolarman {
-		// The parse error would repeat the serial, so it is left out.
-		serial, err := strconv.ParseUint(values["DEYE_LOGGER_SERIAL"], 10, 32)
-		if err != nil || serial == 0 {
-			return cfg, errors.New("DEYE_LOGGER_SERIAL: set it to the serial number of the logger, digits only")
+// defineSettings adds a flag for every setting and returns their values by variable name.
+func defineSettings(flags *flag.FlagSet) map[string]*string {
+	values := make(map[string]*string, len(settings))
+	for _, s := range settings {
+		usage := s.usage + "; env " + s.env
+		if s.fallback != "" {
+			usage += ", default " + s.fallback
 		}
-		cfg.LoggerSerial = uint32(serial)
+		values[s.env] = flags.String(s.flag, "", usage)
 	}
+	return values
+}
 
-	id, err := strconv.ParseUint(values["DEYE_MODBUS_ID"], 10, 8)
-	if err != nil || id < 1 || id > 247 {
-		return cfg, fmt.Errorf("DEYE_MODBUS_ID: %q is not a number from 1 to 247", values["DEYE_MODBUS_ID"])
-	}
-	cfg.ModbusID = byte(id)
-
-	if cfg.PollInterval, err = time.ParseDuration(values["DEYE_POLL_INTERVAL"]); err != nil {
-		return cfg, fmt.Errorf("DEYE_POLL_INTERVAL: %w", err)
-	}
-	if cfg.PollInterval < minPollInterval {
-		return cfg, fmt.Errorf("DEYE_POLL_INTERVAL: %s is below the minimum of %s", cfg.PollInterval, minPollInterval)
-	}
-	if cfg.StaleAfter, err = time.ParseDuration(values["DEYE_STALE_AFTER"]); err != nil {
-		return cfg, fmt.Errorf("DEYE_STALE_AFTER: %w", err)
-	}
-	if cfg.StaleAfter <= cfg.PollInterval {
-		return cfg, fmt.Errorf("DEYE_STALE_AFTER: %s must exceed the poll interval of %s", cfg.StaleAfter, cfg.PollInterval)
-	}
-	if err := cfg.LogLevel.UnmarshalText([]byte(values["DEYE_LOG_LEVEL"])); err != nil {
-		return cfg, fmt.Errorf("DEYE_LOG_LEVEL: %w", err)
+func parse(values map[string]string) (Config, error) {
+	cfg := Config{ListenAddr: values["DEYE_LISTEN_ADDR"]}
+	for _, step := range []func(*Config, map[string]string) error{
+		parseTransport, parseModbusID, parseTimes, parseLogLevel,
+	} {
+		if err := step(&cfg, values); err != nil {
+			return cfg, err
+		}
 	}
 	return cfg, nil
+}
+
+// parseTransport reads the transport and the settings that depend on it.
+func parseTransport(cfg *Config, values map[string]string) error {
+	cfg.Transport = values["DEYE_TRANSPORT"]
+	switch cfg.Transport {
+	case TransportSolarman:
+		if err := parseAddr(cfg, values, "8899"); err != nil {
+			return err
+		}
+		return parseLoggerSerial(cfg, values)
+	case "modbus-tcp":
+		return errors.New("DEYE_TRANSPORT: modbus-tcp is not supported yet, use solarman")
+	default:
+		return fmt.Errorf("DEYE_TRANSPORT: unknown transport %q, use solarman", cfg.Transport)
+	}
+}
+
+func parseAddr(cfg *Config, values map[string]string, defaultPort string) error {
+	addr, err := withPort(values["DEYE_ADDR"], defaultPort)
+	if err != nil {
+		return fmt.Errorf("DEYE_ADDR: %w", err)
+	}
+	cfg.Addr = addr
+	return nil
+}
+
+func parseLoggerSerial(cfg *Config, values map[string]string) error {
+	// The parse error would repeat the serial, so it is left out.
+	serial, err := strconv.ParseUint(values["DEYE_LOGGER_SERIAL"], 10, 32)
+	if err != nil || serial == 0 {
+		return errors.New("DEYE_LOGGER_SERIAL: set it to the serial number of the logger, digits only")
+	}
+	cfg.LoggerSerial = uint32(serial)
+	return nil
+}
+
+func parseModbusID(cfg *Config, values map[string]string) error {
+	id, err := strconv.ParseUint(values["DEYE_MODBUS_ID"], 10, 8)
+	if err != nil || id < 1 || id > 247 {
+		return fmt.Errorf("DEYE_MODBUS_ID: %q is not a number from 1 to 247", values["DEYE_MODBUS_ID"])
+	}
+	cfg.ModbusID = byte(id)
+	return nil
+}
+
+func parseTimes(cfg *Config, values map[string]string) (err error) {
+	if cfg.PollInterval, err = time.ParseDuration(values["DEYE_POLL_INTERVAL"]); err != nil {
+		return fmt.Errorf("DEYE_POLL_INTERVAL: %w", err)
+	}
+	if cfg.PollInterval < minPollInterval {
+		return fmt.Errorf("DEYE_POLL_INTERVAL: %s is below the minimum of %s", cfg.PollInterval, minPollInterval)
+	}
+	if cfg.StaleAfter, err = time.ParseDuration(values["DEYE_STALE_AFTER"]); err != nil {
+		return fmt.Errorf("DEYE_STALE_AFTER: %w", err)
+	}
+	if cfg.StaleAfter <= cfg.PollInterval {
+		return fmt.Errorf("DEYE_STALE_AFTER: %s must exceed the poll interval of %s", cfg.StaleAfter, cfg.PollInterval)
+	}
+	return nil
+}
+
+func parseLogLevel(cfg *Config, values map[string]string) error {
+	if err := cfg.LogLevel.UnmarshalText([]byte(values["DEYE_LOG_LEVEL"])); err != nil {
+		return fmt.Errorf("DEYE_LOG_LEVEL: %w", err)
+	}
+	return nil
 }
 
 func withPort(addr, defaultPort string) (string, error) {
