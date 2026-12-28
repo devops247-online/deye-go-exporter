@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -23,6 +25,9 @@ type Block struct{ Start, Count uint16 }
 // Label is one metric label.
 type Label struct{ Name, Value string }
 
+// Bits selects bits of a register. The zero value selects none.
+type Bits struct{ Register, Mask uint16 }
+
 // Field describes one series and how to decode it.
 type Field struct {
 	Name, Help string
@@ -34,8 +39,12 @@ type Field struct {
 	Mask       uint16   // applied to a single register when not 0
 	HHMM       bool     // a time of day, published as seconds after midnight
 	ZeroAbsent bool     // 0 means the device does not report this value
-	Offset     float64
-	Scale      float64
+	AbsentWhen Bits     // the device says that this value means nothing now
+	// Names turns a setting into an info series: always 1, with the setting in a "value"
+	// label. A setting without a name is given as its number.
+	Names  map[int64]string
+	Offset float64
+	Scale  float64
 	// ScaleUnit10 replaces Scale when unitRegister reads 10; 0 leaves Scale in place.
 	ScaleUnit10 float64
 	Min, Max    float64 // plausible range, inclusive
@@ -112,7 +121,7 @@ func (g *Group) Decode(regs Registers) (samples []Sample, invalid []*Field, err 
 		if err != nil {
 			return nil, nil, err
 		}
-		if raw == 0 && f.ZeroAbsent {
+		if (raw == 0 && f.ZeroAbsent) || regs[f.AbsentWhen.Register]&f.AbsentWhen.Mask != 0 {
 			continue
 		}
 		value := f.convert(raw, unit == 10)
@@ -120,9 +129,23 @@ func (g *Group) Decode(regs Registers) (samples []Sample, invalid []*Field, err 
 			invalid = append(invalid, f)
 			continue
 		}
+		if f.Names != nil {
+			f, value = f.named(raw), 1
+		}
 		samples = append(samples, Sample{Field: f, Value: value})
 	}
 	return samples, invalid, nil
+}
+
+// named returns the info series for one value of a setting.
+func (f *Field) named(raw int64) *Field {
+	name, ok := f.Names[raw]
+	if !ok {
+		name = strconv.FormatInt(raw, 10)
+	}
+	info := *f
+	info.Labels = append(slices.Clone(f.Labels), Label{Name: "value", Value: name})
+	return &info
 }
 
 func (f *Field) raw(regs Registers) (int64, error) {

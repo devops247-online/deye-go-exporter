@@ -63,6 +63,11 @@ Power is in watts, positive for grid import and battery discharge. `*_kwh_total`
 counters; `*_today_kwh` restart at the inverter's midnight. Settings and firmware versions are
 read every 5 minutes, everything else on every poll.
 
+An outage is not an error: `deye_grid_voltage_volts` and `deye_grid_connected` read 0 and
+everything else goes on. Voltage while `deye_grid_connected` is 0 means that the grid is back
+and the inverter has not reconnected yet. `deye_setting_info` records modes such as the work
+mode, so a changed setting stays visible in the history.
+
 Implausible values are dropped and counted in `deye_invalid_values_total`. If a firmware
 update changes a scale, voltage times current no longer matches power: please report it.
 

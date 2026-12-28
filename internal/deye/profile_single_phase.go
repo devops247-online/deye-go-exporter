@@ -24,12 +24,12 @@ const (
 var singlePhase = Profile{
 	Name: "single-phase",
 	Fast: Group{
-		Blocks: []Block{{Start: 54, Count: 61}, {Start: 150, Count: 43}},
+		Blocks: []Block{{Start: 54, Count: 61}, {Start: 150, Count: 45}},
 		Fields: singlePhaseFast(),
 		Scaled: true,
 	},
 	Slow: Group{
-		Blocks: []Block{{Start: 204, Count: 76}, {Start: 312, Count: 4}},
+		Blocks: []Block{{Start: 200, Count: 87}, {Start: 312, Count: 15}},
 		Fields: singlePhaseSlow(),
 	},
 }
@@ -56,13 +56,19 @@ func singlePhaseFast() []Field {
 		return Field{Name: name, Help: help, Counter: true, Regs: []uint16{low, high}, Scale: 0.1, Max: maxTotalKWh}
 	}
 
+	externalPower := stepped(label(signed("deye_grid_ct_power_watts", "Grid power by current transformer; positive is import.", 170, 1, maxWatts), "ct", "external"), 10)
+	// Warning W04: the external meter does not answer. The register then reads a
+	// constant 0 that looks like a measurement.
+	externalPower.AbsentWhen = Bits{Register: 101, Mask: 1 << 3}
+
 	fields := []Field{
+		gauge("deye_grid_connected", "Whether the inverter's grid relay is closed; 0 during an outage and until the inverter reconnects.", 194, 1, 0, 1),
 		gauge("deye_grid_voltage_volts", "Grid voltage; 0 during an outage.", 150, 0.1, 0, 500),
 		gauge("deye_grid_frequency_hertz", "Grid frequency; 0 during an outage.", 79, 0.01, 0, 100),
 		signed("deye_grid_current_amperes", "Grid current.", 160, 0.01, 300),
 		stepped(signed("deye_grid_power_watts", "Grid power; positive is import.", 169, 1, maxWatts), 10),
 		stepped(label(signed("deye_grid_ct_power_watts", "Grid power by current transformer; positive is import.", 167, 1, maxWatts), "ct", "internal"), 10),
-		stepped(label(signed("deye_grid_ct_power_watts", "Grid power by current transformer; positive is import.", 170, 1, maxWatts), "ct", "external"), 10),
+		externalPower,
 
 		gauge("deye_load_voltage_volts", "Load output voltage.", 157, 0.1, 0, 500),
 		gauge("deye_load_frequency_hertz", "Load output frequency.", 192, 0.01, 0, 100),
@@ -70,7 +76,7 @@ func singlePhaseFast() []Field {
 
 		signed("deye_inverter_current_amperes", "Inverter output current.", 164, 0.01, 300),
 		signed("deye_inverter_power_watts", "Inverter output power.", 175, 1, maxWatts),
-		gauge("deye_generator_power_watts", "Power from the generator or micro-inverter input.", 166, 1, 0, maxWatts),
+		gauge("deye_generator_port_power_watts", "Power at the generator port; deye_setting_info says whether it is an input or feeds a smart load.", 166, 1, 0, maxWatts),
 		temperature("deye_ac_temperature_celsius", "Temperature of the AC side heatsink.", 91),
 
 		gauge("deye_battery_voltage_volts", "Battery voltage.", 183, 0.01, 0, 100),
@@ -124,6 +130,16 @@ func singlePhaseSlow() []Field {
 		f.Scale, f.ZeroAbsent = 0.01, true
 		return f
 	}
+	info := func(name string, register uint16, names ...string) Field {
+		f := label(setting("deye_setting_info", "Inverter setting by name; always 1.", register, 0xFFFF), "setting", name)
+		f.Names = make(map[int64]string)
+		for i, n := range names {
+			f.Names[int64(i)] = n
+		}
+		return f
+	}
+	externalMeter := info("external_meter", 326, "off", "on")
+	externalMeter.Mask = 1
 	const thresholdHelp = "Battery charge at which the inverter shuts down, restarts, or treats the battery as low."
 
 	fields := []Field{
@@ -138,6 +154,13 @@ func singlePhaseSlow() []Field {
 		setting("deye_bms_charge_current_limit_amperes", "Charge current limit from the BMS.", 314, 5_000),
 		setting("deye_bms_discharge_current_limit_amperes", "Discharge current limit from the BMS.", 315, 5_000),
 		flag("deye_tou_enabled", "Whether the Time of Use schedule is on.", 248),
+		info("battery_type", 200, "lead_acid", "lithium"),
+		info("battery_control", 213, "voltage", "percentage", "no_battery"),
+		info("generator_port", 235, "generator", "smart_load", "micro_inverter"),
+		info("work_mode", 244, "selling_first", "zero_export_to_load", "zero_export_to_ct"),
+		info("solar_sell", 247, "off", "on"),
+		info("grid_type", 286, "single_phase", "split_phase", "three_phase_120_208", "single_phase_120"),
+		externalMeter,
 	}
 	for i := range uint16(6) {
 		slot := strconv.Itoa(int(i) + 1)

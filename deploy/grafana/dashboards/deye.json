@@ -840,6 +840,81 @@
       }
     },
     {
+      "id": 17,
+      "type": "state-timeline",
+      "title": "Grid state",
+      "description": "An outage is a normal state. \"Present, not connected\" is expected for a short time after the grid returns.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "legendFormat": "Grid",
+          "expr": "(deye_grid_voltage_volts >= bool 100) * (1 + deye_grid_connected)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "no grid",
+                  "color": "#e76624",
+                  "index": 0
+                },
+                "1": {
+                  "text": "present, not connected",
+                  "color": "#8e8e8e",
+                  "index": 1
+                },
+                "2": {
+                  "text": "connected",
+                  "color": "#338ced",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
       "id": 12,
       "type": "timeseries",
       "title": "Energy per hour",
@@ -850,7 +925,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 32,
         "w": 24,
         "h": 8
       },
@@ -975,7 +1050,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -1148,7 +1223,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -1242,7 +1317,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 48,
         "w": 12,
         "h": 7
       },
@@ -1338,7 +1413,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 44,
+        "y": 48,
         "w": 12,
         "h": 7
       },
@@ -1382,6 +1457,66 @@
           ]
         }
       }
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Inverter settings",
+      "description": "Read every 5 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (setting, value) (deye_setting_info)",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Setting",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "setting": 0,
+              "value": 1
+            },
+            "renameByName": {
+              "setting": "Setting",
+              "value": "Mode"
+            }
+          }
+        }
+      ]
     }
   ],
   "editable": true

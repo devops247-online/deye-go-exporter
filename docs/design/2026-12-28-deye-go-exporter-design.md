@@ -136,11 +136,11 @@ gateway :502  <- modbustcp -+                                            /health
 ### Polling
 
 - Background loop, every 10 s by default, independent of scrapes.
-- Fast group, every poll: registers 54-114 and 150-192. A snapshot is published only
+- Fast group, every poll: registers 54-114 and 150-194. A snapshot is published only
   when both reads succeed, so all values belong to the same poll. Register 54 is read
   again at the end: if it changed in between, the poll fails.
-- Slow group, at startup and every 5 min: identity 0-23, settings 204-279, BMS limits
-  312-315. It runs in the same loop, never in parallel. Its failure is logged and does
+- Slow group, at startup and every 5 min: identity 0-23, settings 200-286, BMS limits
+  and external meter 312-326. It runs in the same loop, never in parallel. Its failure is logged and does
   not affect measurements; its values expire after 15 min.
 - On failure: exponential backoff with jitter, capped at 60 s.
 - The snapshot expires after 30 s by default. The inverter series then disappear
@@ -178,7 +178,8 @@ Decimal holding-register addresses. 32-bit values are low word first. "s" = sign
 | 157, 192 | `deye_load_voltage_volts`, `deye_load_frequency_hertz` | 0.1, 0.01 |
 | 160, 164 s | `deye_grid_current_amperes`, `deye_inverter_current_amperes` | 0.01 |
 | 167 s, 170 s | `deye_grid_ct_power_watts{ct="internal\|external"}` | 1 |
-| 166 | `deye_generator_power_watts` (generator or micro-inverter input) | 1 |
+| 166 | `deye_generator_port_power_watts` (input, or output to a smart load) | 1 |
+| 194 | `deye_grid_connected` (grid relay; 0 open, 1 closed) | 1 |
 | 101-106 | `deye_alarm_bits{register}`: raw bit mask per register | 1 |
 | 72-73 | `deye_battery_charge_kwh_total` | 0.1 |
 | 74-75 | `deye_battery_discharge_kwh_total` | 0.1 |
@@ -207,7 +208,15 @@ Slow group:
 | 256-261 | `deye_tou_slot_power_watts{slot}` |
 | 268-273 low byte | `deye_tou_slot_soc_percent{slot}` |
 | 274-279 bit 0 | `deye_tou_slot_grid_charge{slot}` |
+| 200, 213, 235, 244, 247, 286, 326 bit 0 | `deye_setting_info{setting,value}` |
 | 10-14 | `deye_firmware_info{component,version}` |
+
+An outage is a normal state: grid voltage 0 and relay open. Voltage with an open relay
+means that the grid is back and the inverter has not reconnected yet. The dashboard shows
+the three states; there is no alert on the relay.
+
+Register 170 (external CT) is left out while warning W04, bit 3 of register 101, is set: the
+external meter does not answer and the register reads 0.
 
 Lifetime energy is a counter; `today` values are gauges that reset at the inverter's
 midnight. Register 90 (DC temperature) is left out: it reads -24.5 C here.

@@ -20,7 +20,7 @@ Readings are no longer averaged. For the old smoothing use
 |---|---|
 | `deye_pv_power`, `deye_pv_voltage`, `deye_pv_current` | `deye_pv_power_watts`, `deye_pv_voltage_volts`, `deye_pv_current_amperes`; `string` is now 1 to 3 |
 | `deye_total_production`, `deye_daily_production` | `deye_pv_kwh_total`, `deye_pv_today_kwh` |
-| `deye_micro_inverter_power` | `deye_generator_power_watts` |
+| `deye_micro_inverter_power` | `deye_generator_port_power_watts` |
 | `deye_battery_voltage`, `_current`, `_power` | `deye_battery_voltage_volts`, `_current_amperes`, `_power_watts` |
 | `deye_battery_soc`, `deye_battery_temperature` | `deye_battery_soc_percent`, `deye_battery_temperature_celsius` |
 | `deye_battery_capacity_ah`, `deye_battery_configured_capacity_ah` (same register) | `deye_battery_capacity_ampere_hours` |
@@ -50,5 +50,11 @@ Readings are no longer averaged. For the old smoothing use
 | `deye_exporter_polls_total`, `_poll_duration_seconds`, `_last_success_timestamp_seconds` | `deye_polls_total`, `deye_poll_duration_seconds`, `deye_last_success_timestamp_seconds` |
 
 Without a replacement: second-phase series, which single-phase inverters below 12 kW leave
-at 0; `deye_dc_temperature`, which reads about -24 °C; `deye_total_grid_production`; and
-`deye_battery_capacity_kwh`, which only repeated a setting.
+at 0; `deye_dc_temperature`, which reads about -24 °C; and `deye_battery_capacity_kwh`,
+which only repeated a setting. `deye_total_grid_production` is not grid export either, but
+the net lifetime AC energy of the inverter, which goes negative when it charges the battery
+from the grid. For export use `deye_grid_export_kwh_total`.
+
+New here: `deye_grid_connected` and `deye_setting_info`. The external
+`deye_grid_ct_power_watts` disappears while the inverter warns that its external meter does
+not answer, instead of reading 0.

@@ -142,11 +142,11 @@ func TestSlowGroupHasItsOwnInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := start(t, newDevice())
 		pass(4 * time.Minute)
-		if n := f.device.reads[204]; n != 1 {
+		if n := f.device.reads[200]; n != 1 {
 			t.Errorf("settings read %d times in 4 minutes, want 1", n)
 		}
 		pass(70 * time.Second)
-		if n := f.device.reads[204]; n != 2 {
+		if n := f.device.reads[200]; n != 2 {
 			t.Errorf("settings read %d times in 5 minutes, want 2", n)
 		}
 	})

@@ -39,7 +39,7 @@ var fastRegisters = Registers{
 	108: 20, 109: 3012, 110: 25, 111: 15, 112: 0, 113: 2987, 114: 31,
 	150: 2275, 157: 2264, 160: 250, 164: neg(-310), 166: 12, 167: neg(-22), 169: neg(-150), 170: 49,
 	175: neg(-909), 178: 931, 182: 1243, 183: 5319, 184: 90,
-	186: 753, 187: 0, 188: 926, 190: neg(-436), 191: neg(-820), 192: 5001,
+	186: 753, 187: 0, 188: 926, 190: neg(-436), 191: neg(-820), 192: 5001, 194: 1,
 }
 
 var fastValues = map[string]float64{
@@ -82,7 +82,8 @@ var fastValues = map[string]float64{
 	`deye_load_power_watts`:                   931,
 	`deye_inverter_current_amperes`:           -3.1,
 	`deye_inverter_power_watts`:               -909,
-	`deye_generator_power_watts`:              12,
+	`deye_generator_port_power_watts`:         12,
+	`deye_grid_connected`:                     1,
 	`deye_battery_temperature_celsius`:        24.3,
 	`deye_battery_voltage_volts`:              53.19,
 	`deye_battery_soc_percent`:                90,
@@ -200,6 +201,26 @@ func TestZeroGridIsValid(t *testing.T) {
 	}
 }
 
+// Grid present, but the inverter has not connected to it.
+func TestGridRelayOpen(t *testing.T) {
+	got, _ := decode(t, &singlePhase.Fast, with(fastRegisters, Registers{194: 0}))
+	if value, ok := got["deye_grid_connected"]; !ok || value != 0 || got["deye_grid_voltage_volts"] != 227.5 {
+		t.Errorf("connected = %v (present: %v) at %v V, want 0 at 227.5 V", value, ok, got["deye_grid_voltage_volts"])
+	}
+}
+
+// Warning W04: the external meter does not answer, and its power reads a constant 0.
+func TestExternalPowerIsAbsentWhileTheMeterIsSilent(t *testing.T) {
+	want := maps.Clone(fastValues)
+	delete(want, `deye_grid_ct_power_watts{ct="external"}`)
+	want[`deye_alarm_bits{register="101"}`] = 8
+	got, invalid := decode(t, &singlePhase.Fast, with(fastRegisters, Registers{101: 8, 170: 0}))
+	compare(t, got, want)
+	if len(invalid) > 0 {
+		t.Errorf("dropped %v", invalid)
+	}
+}
+
 func TestImplausibleDropped(t *testing.T) {
 	got, invalid := decode(t, &singlePhase.Fast, with(fastRegisters, Registers{184: 250}))
 	if !slices.Equal(invalid, []string{"deye_battery_soc_percent"}) {
@@ -224,6 +245,7 @@ func TestDecodeSlow(t *testing.T) {
 		268: 0x1262, 269: 35, 270: 35, 271: 35, 272: 73, 273: 98,
 		274: 1, 275: 0, 276: 2, 277: 0, 278: 0, 279: 3,
 		312: 5650, 313: 4600, 314: 188, 315: 593,
+		200: 1, 213: 1, 235: 0, 244: 2, 247: 1, 286: 0, 326: 0x2600,
 	}
 	want := map[string]float64{
 		`deye_battery_capacity_ampere_hours`:                       942,
@@ -261,6 +283,14 @@ func TestDecodeSlow(t *testing.T) {
 		`deye_bms_discharge_voltage_limit_volts`:   46,
 		`deye_bms_charge_current_limit_amperes`:    188,
 		`deye_bms_discharge_current_limit_amperes`: 593,
+
+		`deye_setting_info{setting="battery_type",value="lithium"}`:        1,
+		`deye_setting_info{setting="battery_control",value="percentage"}`:  1,
+		`deye_setting_info{setting="generator_port",value="generator"}`:    1,
+		`deye_setting_info{setting="work_mode",value="zero_export_to_ct"}`: 1,
+		`deye_setting_info{setting="solar_sell",value="on"}`:               1,
+		`deye_setting_info{setting="grid_type",value="single_phase"}`:      1,
+		`deye_setting_info{setting="external_meter",value="off"}`:          1,
 	}
 	got, invalid := decode(t, &singlePhase.Slow, regs)
 	compare(t, got, want)
@@ -274,6 +304,14 @@ func TestDecodeSlow(t *testing.T) {
 	compare(t, got, want)
 	if len(invalid) > 0 {
 		t.Errorf("dropped %v", invalid)
+	}
+
+	// A mode without a known name is still recorded, as its number.
+	got, _ = decode(t, &singlePhase.Slow, with(regs, Registers{244: 7, 326: 0x2601}))
+	for _, series := range []string{`deye_setting_info{setting="work_mode",value="7"}`, `deye_setting_info{setting="external_meter",value="on"}`} {
+		if got[series] != 1 {
+			t.Errorf("%s is missing", series)
+		}
 	}
 
 	_, invalid = decode(t, &singlePhase.Slow, with(regs, Registers{251: 760, 252: 2400}))
