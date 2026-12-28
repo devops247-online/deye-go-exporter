@@ -71,6 +71,13 @@ jobs:
           build-args: VERSION=${{ env.TAG }}
       - name: smoke test and vulnerability scan
         run: scripts/check-image.sh deye-go-exporter:check
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: end-to-end test with Prometheus and Grafana
+        env:
+          E2E_IMAGE: deye-go-exporter:check
+        run: go test -tags e2e -count=1 -v ./e2e
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

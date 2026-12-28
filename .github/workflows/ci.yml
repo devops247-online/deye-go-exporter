@@ -12,9 +12,61 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# lint -> security -> image (build, run, scrape) -> everything else
 jobs:
+  lint:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+
+  security:
+    # One job per scanner so they run in parallel; see scripts/security-scan.sh.
+    # Gates: modverify, govulncheck, grype, trivy. Informational: osv, capslock.
+    name: security (${{ matrix.check }})
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [modverify, govulncheck, grype, trivy, osv, capslock]
+    needs: lint
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: ${{ matrix.check }}
+        run: scripts/security-scan.sh ${{ matrix.check }}
+
+  image:
+    needs: security
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: deye-go-exporter:ci
+      - name: smoke test and vulnerability scan
+        run: scripts/check-image.sh deye-go-exporter:ci
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: end-to-end test with Prometheus and Grafana
+        env:
+          E2E_IMAGE: deye-go-exporter:ci
+        run: go test -tags e2e -count=1 -v ./e2e
+
   test:
     # The exporter runs on Linux; release-dry-run compiles it for the other systems.
+    needs: image
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,12 +79,28 @@ jobs:
         run: go test -race ./...
       - name: coverage of internal packages is at least 80%
         run: |
-          go test -coverprofile=internal.out ./internal/... > /dev/null
+          go test -coverpkg=./internal/... -coverprofile=internal.out ./... > /dev/null
           total=$(go tool cover -func=internal.out | awk '/^total:/ {sub("%", "", $3); print $3}')
           echo "internal coverage: ${total}%"
           awk -v t="$total" 'BEGIN { exit (t >= 80) ? 0 : 1 }'
       - name: build
         run: go build -trimpath -o /dev/null .
+
+  release-dry-run:
+    needs: image
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.7
+          args: release --snapshot --clean
 
   coverage-badge:
     # Publishes the total coverage to the "badges" branch on every push to
@@ -79,59 +147,3 @@ jobs:
           fi
           git commit -m "coverage ${PCT}% for ${GITHUB_SHA::7}"
           git push origin badges
-
-  lint:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.16.0
-
-  security:
-    # One job per scanner so they run in parallel; see scripts/security-scan.sh.
-    # Gates: modverify, govulncheck, grype, trivy. Informational: osv, capslock.
-    name: security (${{ matrix.check }})
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [modverify, govulncheck, grype, trivy, osv, capslock]
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: ${{ matrix.check }}
-        run: scripts/security-scan.sh ${{ matrix.check }}
-
-  release-dry-run:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.20.7
-          args: release --snapshot --clean
-
-  image:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          load: true
-          tags: deye-go-exporter:ci
-      - name: smoke test and vulnerability scan
-        run: scripts/check-image.sh deye-go-exporter:ci
