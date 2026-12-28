@@ -1,5 +1,10 @@
 # deye-go-exporter
 
+[![CI](https://github.com/devops247-online/deye-go-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/devops247-online/deye-go-exporter/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdevops247-online%2Fdeye-go-exporter%2Fbadges%2Fcoverage.json)](https://github.com/devops247-online/deye-go-exporter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/devops247-online/deye-go-exporter)](https://github.com/devops247-online/deye-go-exporter/releases)
+[![License](https://img.shields.io/github/license/devops247-online/deye-go-exporter)](LICENSE)
+
 Prometheus exporter for single-phase Deye hybrid inverters. It reads the inverter over your
 local network, through the Solarman data logger that is already plugged into it. No cloud
 account is involved.
