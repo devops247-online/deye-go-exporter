@@ -48,7 +48,8 @@ deye_battery_voltage_volts * deye_battery_current_amperes - deye_battery_power_w
 - **Ten times too high or too low** after a firmware update: a register scale has changed. Please
   report it with the `-probe` output and the versions in `deye_firmware_info`.
 - **The parts do not add up to the watt.** Solar + grid + battery and house load differ by the
-  inverter's own consumption and by conversion losses.
+  inverter's own consumption and by conversion losses, often more than 100 W. The dashboard shows
+  the difference as "Inverter losses".
 - **`*_today_kwh` restarts at an odd time.** The inverter's clock is off.
 
 ## Reporting a problem
