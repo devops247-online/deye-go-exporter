@@ -3,39 +3,27 @@ package solarman
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/devops247-online/deye-go-exporter/internal/solarman/solarmantest"
 	"github.com/devops247-online/deye-go-exporter/internal/transporttest"
 )
 
 const testSerial = 1234567890
 
-// fakeLogger frames replies the way a logger does: it echoes the low byte of the
-// request sequence and puts its own counter in the high byte.
-var fakeLogger = transporttest.Transport{
-	New: func(addr string, timeout time.Duration) transporttest.Reader {
+var fakeLogger = func() transporttest.Transport {
+	transport := solarmantest.FakeLogger(testSerial)
+	transport.New = func(addr string, timeout time.Duration) transporttest.Reader {
 		return New(Config{Addr: addr, Serial: testSerial, Unit: 1, Timeout: timeout})
-	},
-	ReadRequest: func(r io.Reader) (uint16, []byte, error) {
-		f, err := readFrame(r)
-		if err != nil {
-			return 0, nil, err
-		}
-		rtu := f.payload[15:]
-		return f.sequence, rtu[1 : len(rtu)-2], nil
-	},
-	FrameReply: func(sequence uint16, pdu []byte) []byte {
-		return replyFrame(sequence, appendCRC(append([]byte{1}, pdu...)))
-	},
-}
+	}
+	return transport
+}()
 
 func replyFrame(sequence uint16, rtu []byte) []byte {
-	payload := append(make([]byte, 14), rtu...)
-	return frame{control: 0x1510, sequence: 0x5A00 | sequence&0xFF, serial: testSerial, payload: payload}.encode()
+	return solarmantest.Reply(testSerial, sequence, rtu)
 }
 
 func TestTransport(t *testing.T) { transporttest.Run(t, fakeLogger) }

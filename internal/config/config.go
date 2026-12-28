@@ -30,6 +30,7 @@ type Config struct {
 	ListenAddr   string
 	LogLevel     slog.Level
 	Probe        bool // print one reading and exit
+	Version      bool // print the version and exit; nothing else is set
 }
 
 type setting struct{ flag, env, fallback, usage string }
@@ -59,6 +60,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 		fromFlags[s.env] = flags.String(s.flag, "", usage)
 	}
 	probe := flags.Bool("probe", false, "read the inverter once, print registers and values, exit")
+	version := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, _ = output.WriteTo(os.Stderr)
@@ -67,6 +69,10 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	}
 	if flags.NArg() > 0 {
 		return Config{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+
+	if *version {
+		return Config{Version: true}, nil
 	}
 
 	values := make(map[string]string, len(settings))
