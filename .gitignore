@@ -1,0 +1,8 @@
+/deye-go-exporter
+/bin/
+/dist/
+/.env
+/coverage.out
+*.out
+*.test
+*.prof
