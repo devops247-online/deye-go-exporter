@@ -19,6 +19,12 @@ Register addresses, scales, metric names and defaults live there and are not rep
 - No real address, serial or password in the repository or in log output. Tests use
   `192.0.2.0/24` and serial `1234567890`.
 - Actions pinned by commit SHA, images by tag and digest, tools by exact version.
+- Dependencies, direct and transitive (`go get -u ./... && go mod tidy`), the Go toolchain,
+  actions, tools and images are at their latest stable release when added, and are checked
+  again before v0.1.0. No rc or beta.
+- No known vulnerability with an available fix may remain: `govulncheck`, `grype`, `trivy`
+  and `osv-scanner` on the module, `trivy` on the built image. One without a fix is reported
+  to the owner, not silenced. Dependabot keeps this true after the release.
 - English comments; commit messages of at most two lines. No push without an explicit order.
 - Every task: failing test first, `go vet ./...` and `go test -race ./...` clean, one commit.
 
@@ -54,6 +60,7 @@ type ExceptionError struct{ Code byte }                         // Error() names
 - [ ] `TestParseReadReply`: `03 04 00 01 FF FE` with count 2 gives `[1, 65534]`; a wrong
   function, wrong byte count, truncated and empty PDU are errors; `83 02` is an
   `ExceptionError{2}` through `errors.As`.
+- [ ] Add `scripts/security-scan.sh` from `vth` with its tools at their latest versions.
 - [ ] Implement, commit `feat(modbus): add read-only PDU codec`.
 
 ### Task 2: `internal/solarman`
@@ -209,9 +216,9 @@ which is a `prometheus.Collector` and a `poller.Observer`, and `metrics.Handler(
 ### Task 9: image, CI and release files
 
 - [ ] `Dockerfile` (cross-compile, `scratch`, user 65532, base pinned by digest),
-  `.goreleaser.yaml` (archives only), `.svu.yml`, `scripts/security-scan.sh`.
+  `.goreleaser.yaml` (archives only), `.svu.yml`.
 - [ ] `.github/workflows/ci.yml`, `cut-release.yml`, `release.yml` from `vth` without Homebrew,
-  plus an image job (`packages: write`, linux/amd64 and linux/arm64, provenance);
+  plus an image scan and an image job (`packages: write`, linux/amd64 and linux/arm64, provenance);
   `.github/dependabot.yml`.
 - [ ] `docker build` and `goreleaser release --snapshot --clean` succeed locally; the image
   answers `/healthz`; commit.
