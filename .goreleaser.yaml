@@ -36,7 +36,8 @@ archives:
     files:
       - LICENSE
       - README.md
-      - docs/migration.md
+      - docs/*.md
+      - docs/images/*
 
 checksum:
   name_template: checksums.txt

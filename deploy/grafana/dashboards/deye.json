@@ -918,7 +918,7 @@
       "id": 12,
       "type": "timeseries",
       "title": "Energy per hour",
-      "description": "Solar produced, grid imported, battery discharged during the hour before each bar.",
+      "description": "Where the energy came from during the hour before each bar: solar produced, grid imported, battery discharged.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -971,7 +971,11 @@
             "spanNulls": false,
             "axisGridShow": true,
             "drawStyle": "bars",
-            "barAlignment": -1
+            "barAlignment": -1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
           },
           "min": 0
         },

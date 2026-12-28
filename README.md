@@ -1,25 +1,58 @@
 # deye-go-exporter
 
-Prometheus exporter for single-phase Deye hybrid inverters. It reads the inverter over the
-local network through its Solarman data logger: no cloud, and no way to change a setting,
-because the only Modbus function it implements is "read holding registers".
+Prometheus exporter for single-phase Deye hybrid inverters. It reads the inverter over your
+local network, through the Solarman data logger that is already plugged into it. No cloud
+account is involved.
 
-- All three PV inputs, grid, load, battery, BMS limits, energy counters, alarms and the
-  Time of Use schedule.
-- Old data is never shown as current: when the inverter stops answering, its series
-  disappear and `deye_up` becomes 0.
-- Starts and keeps running without the inverter, and reconnects by itself.
+![Grafana dashboard with power flow, solar inputs, battery, grid state and energy per hour](docs/images/dashboard.png)
+
+*The dashboard from [`deploy/`](deploy/README.md), filled with simulated data.*
+
+- **Read-only.** The only Modbus function in the code is "read holding registers", so it cannot
+  change a setting of the inverter.
+- **Honest about missing data.** When the inverter stops answering, its series disappear and
+  `deye_up` becomes 0. Old readings are never shown as current.
+- **Made for power cuts.** An outage is a state, not an error. The exporter starts without the
+  inverter, keeps running and reconnects by itself.
+- **Careful with counters.** Zeros and jumps that a restarting inverter reports are held back,
+  so they do not end up in your energy statistics.
+- **Small.** One static binary, or a 13 MB image that runs as an unprivileged user.
+
+It covers all three solar inputs, grid, house load, battery and BMS limits, lifetime and daily
+energy, alarms, the Time of Use schedule and the main inverter settings.
 
 ## Supported inverters
 
-Low-voltage single-phase hybrids below 12 kW (SUN-*-SG0xLP1), tested on an 8 kW unit. The
-exporter identifies the inverter first and refuses models it cannot decode, whose registers
-would otherwise read as plausible nonsense.
+Low-voltage single-phase hybrids below 12 kW (SUN-*-SG0xLP1). It has been tested on one 8 kW
+unit. The exporter asks the inverter what it is and refuses models it cannot decode: their
+registers would read fine and give plausible nonsense.
 
-## Run
+The connection goes through a Solarman V5 logger, usually on TCP port 8899. Modbus TCP is
+planned.
 
-You need the logger's IP address and **its** serial number (on its label, or on its status
-page `http://<logger>/status.html`), not the inverter's.
+## Quick start
+
+You need two things:
+
+- the IP address of the logger;
+- the serial number **of the logger**, not of the inverter. It is on the logger's label and on its
+  status page, `http://<logger>/status.html`.
+
+Stop other software that polls port 8899 first: the logger copes badly with several clients.
+
+### With Prometheus and Grafana
+
+```sh
+git clone https://github.com/devops247-online/deye-go-exporter
+cd deye-go-exporter/deploy
+cp .env.example .env    # fill in the address, the serial number and a Grafana password
+docker compose up -d
+```
+
+Open <http://localhost:3000> and sign in as `admin`. See [deploy/README.md](deploy/README.md) for
+the dashboard, the alerts and their delivery.
+
+### Only the exporter
 
 ```sh
 docker run -d --name deye-go-exporter --restart unless-stopped \
@@ -30,9 +63,26 @@ docker run -d --name deye-go-exporter --restart unless-stopped \
 curl http://127.0.0.1:9105/metrics
 ```
 
-`deploy/` has a complete stack with Prometheus, a Grafana dashboard and alerts.
+Or build it with Go: `make build`.
 
-The logger copes badly with several clients. Stop other software that polls port 8899.
+Then let Prometheus scrape it:
+
+```yaml
+scrape_configs:
+  - job_name: deye
+    static_configs:
+      - targets: ["127.0.0.1:9105"]
+```
+
+### Check the connection
+
+`-probe` reads the inverter once, prints raw registers next to decoded values and exits:
+
+```sh
+DEYE_ADDR=192.0.2.10 DEYE_LOGGER_SERIAL=1234567890 ./deye-go-exporter -probe
+```
+
+It hides the inverter's serial number, so the output can go into a bug report.
 
 ## Settings
 
@@ -42,36 +92,31 @@ Each variable has a flag, for example `-poll-interval`; flags win.
 |---|---|---|
 | `DEYE_ADDR` | required | logger address, `host[:port]`; the port defaults to 8899 |
 | `DEYE_LOGGER_SERIAL` | required | serial number of the logger |
-| `DEYE_TRANSPORT` | `solarman` | the only one so far; Modbus TCP is planned |
+| `DEYE_TRANSPORT` | `solarman` | the only one so far |
 | `DEYE_MODBUS_ID` | `1` | Modbus ID of the inverter |
-| `DEYE_POLL_INTERVAL` | `10s` | time between readings |
+| `DEYE_POLL_INTERVAL` | `10s` | time between readings, at least `1s` |
 | `DEYE_STALE_AFTER` | `30s` | age at which readings are no longer published |
 | `DEYE_LISTEN_ADDR` | `:9105` | HTTP address; there is no authentication, keep it on a trusted network |
 | `DEYE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-`-probe` reads the inverter once and prints raw registers next to decoded values.
-
 ## Endpoints
 
-- `/metrics`
-- `/healthz`: 200 while the process runs, whatever the inverter does
-- `/readyz`: 200 while fresh inverter data is available
+| Path | |
+|---|---|
+| `/metrics` | the readings |
+| `/healthz` | 200 while the process runs, whatever the inverter does |
+| `/readyz` | 200 while fresh inverter data is available, otherwise 503 |
 
-## Reading the metrics
+## Documentation
 
-Power is in watts, positive for grid import and battery discharge. `*_kwh_total` are lifetime
-counters; `*_today_kwh` restart at the inverter's midnight. Settings and firmware versions are
-read every 5 minutes, everything else on every poll.
-
-An outage is not an error: `deye_grid_voltage_volts` and `deye_grid_connected` read 0 and
-everything else goes on. Voltage while `deye_grid_connected` is 0 means that the grid is back
-and the inverter has not reconnected yet. `deye_setting_info` records modes such as the work
-mode, so a changed setting stays visible in the history.
-
-Implausible values are dropped and counted in `deye_invalid_values_total`. If a firmware
-update changes a scale, voltage times current no longer matches power: please report it.
-
-Coming from `Kamikadzerr/deye-exporter`? See [docs/migration.md](docs/migration.md).
+| | |
+|---|---|
+| [Metrics](docs/metrics.md) | every metric, with signs, units and useful queries |
+| [Dashboard and alerts](deploy/README.md) | the ready-made Prometheus and Grafana stack |
+| [Troubleshooting](docs/troubleshooting.md) | what to check when there is no data or it looks wrong |
+| [How it works](docs/architecture.md) | the parts, the rules they follow, how to add a transport or a model |
+| [Migration](docs/migration.md) | moving from Kamikadzerr/deye-exporter |
+| [Design](docs/design) | the original decisions and their reasons |
 
 ## Development
 
@@ -79,13 +124,26 @@ Coming from `Kamikadzerr/deye-exporter`? See [docs/migration.md](docs/migration.
 make test lint security
 ```
 
-The design is in [docs/design](docs/design).
+Tests need no inverter: they talk to a fake logger. Please keep real addresses and serial numbers
+out of issues, tests and commits.
 
-## Acknowledgements
+## Thanks
 
-Register meanings come from [davidrapan/ha-solarman](https://github.com/davidrapan/ha-solarman)
-and the behaviour of [Kamikadzerr/deye-exporter](https://github.com/Kamikadzerr/deye-exporter).
-The code is written from scratch.
+This project exists thanks to
+[**Kamikadzerr/deye-exporter**](https://github.com/Kamikadzerr/deye-exporter). It was the exporter
+we ran first, and the inspiration for this one. It taught us to identify the inverter before
+decoding anything, to publish a complete reading or none, and to watch for the scales that
+firmware updates change. Its notes on the grid relay, the inverter settings and a silent external
+meter helped too. If you have a three-phase or a 12-16 kW Deye, use it: it supports models that
+this exporter does not. Thank you!
+
+The meaning of many registers comes from
+[davidrapan/ha-solarman](https://github.com/davidrapan/ha-solarman), the Solarman integration for
+Home Assistant. Thanks to everyone who worked those out and shared them.
+
+The code here is written from scratch, and any mistakes in it are our own.
+
+Not affiliated with Deye or Solarman.
 
 ## License
 

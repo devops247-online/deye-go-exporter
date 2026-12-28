@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +23,8 @@ const testSerial = "1234567890"
 
 var inverter = map[uint16]uint16{
 	0: 3, 3: 0x3241, 4: 0x4243, 13: 0x5389, 16: 0x3880, 17: 1,
-	54: 1, 91: 1300, 96: 1005, 182: 1200, 184: 90, 188: 926,
+	54: 1, 72: 1, 74: 1, 78: 1, 81: 1, 85: 1, 91: 1300, 96: 1005, 182: 1200, 184: 90, 188: 926,
+	312: 5650, 313: 4600,
 }
 
 type output struct {
@@ -91,6 +94,8 @@ func TestExporterEndToEnd(t *testing.T) {
 		}
 	}
 	eventually(t, "the first reading", scrape(`deye_pv_power_watts{string="3"} 926`))
+	eventually(t, "the settings", scrape("deye_setting_info"))
+	checkDocumented(t, listenAddr(out.String()))
 	logger.Stop()
 	eventually(t, "the outage to show", scrape("deye_up 0"))
 	transporttest.Start(t, solarmantest.FakeLogger(1234567890), logger.Addr, transporttest.Registers(inverter))
@@ -174,6 +179,42 @@ func TestVersionFallsBackToBuildInfo(t *testing.T) {
 	} {
 		if got := pickVersion(tc.linked, tc.module); got != tc.want {
 			t.Errorf("linked %q, module %q: got %q, want %q", tc.linked, tc.module, got, tc.want)
+		}
+	}
+}
+
+// checkDocumented compares the metrics on a page with docs/metrics.md, in both directions.
+func checkDocumented(t *testing.T, addr string) {
+	t.Helper()
+	response, err := http.Get(fmt.Sprintf("http://%s/metrics", addr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	page, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := os.ReadFile("docs/metrics.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, documented := make(map[string]bool), make(map[string]bool)
+	for _, match := range regexp.MustCompile(`(?m)^# TYPE (deye_\w+)`).FindAllStringSubmatch(string(page), -1) {
+		published[match[1]] = true
+	}
+	for _, match := range regexp.MustCompile("`(deye_\\w+)").FindAllStringSubmatch(string(doc), -1) {
+		documented[match[1]] = true
+	}
+	for name := range published {
+		if !documented[name] {
+			t.Errorf("%s is missing from docs/metrics.md", name)
+		}
+	}
+	published["deye_invalid_values_total"] = true // appears only when there is something to report
+	for name := range documented {
+		if !published[name] {
+			t.Errorf("docs/metrics.md describes %s, which is not published", name)
 		}
 	}
 }
