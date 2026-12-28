@@ -146,7 +146,8 @@ all a client needs.
 make test lint security
 ```
 
-Tests need no inverter: they talk to a fake logger. Please keep real addresses and serial numbers
+Tests need no inverter: they talk to a fake logger. `make e2e` builds the image and checks it together
+with Prometheus and Grafana; it needs Docker. Please keep real addresses and serial numbers
 out of issues, tests and commits.
 
 ## Thanks
