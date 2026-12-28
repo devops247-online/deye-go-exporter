@@ -14,20 +14,8 @@ concurrency:
 
 jobs:
   test:
-    # Check names use stable labels, not versions: the main branch ruleset
-    # requires them by name, so bumping a runner must not rename a check.
-    name: test (${{ matrix.os.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - { label: ubuntu, runner: ubuntu-26.04 }
-          - { label: macos, runner: macos-26 }
-          - { label: windows, runner: windows-2025 }
-    runs-on: ${{ matrix.os.runner }}
-    defaults:
-      run:
-        shell: bash  # Git Bash on Windows: same scripts and /dev/null everywhere
+    # The exporter runs on Linux; release-dry-run compiles it for the other systems.
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -36,10 +24,8 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test
-        # -race needs cgo and a C toolchain, which Windows runners do not set up.
-        run: go test ${{ matrix.os.label != 'windows' && '-race' || '' }} ./...
+        run: go test -race ./...
       - name: coverage of internal packages is at least 80%
-        if: matrix.os.label != 'windows'
         run: |
           go test -coverprofile=internal.out ./internal/... > /dev/null
           total=$(go tool cover -func=internal.out | awk '/^total:/ {sub("%", "", $3); print $3}')
