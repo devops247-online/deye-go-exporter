@@ -18,7 +18,7 @@ under `ports` in `compose.yaml`; put HTTPS in front of it if the network is not 
 
 ## Dashboard
 
-"Deye inverter" opens as the home page: current power and inverter losses, power flow, solar inputs, battery, grid state,
+"Deye inverter" opens as the home page: current power, inverter losses, grid and inverter voltage, power flow, solar inputs, battery, grid state,
 energy per hour, the Time of Use schedule, temperatures, alarms and inverter settings.
 
 To use it in your own Grafana, import [`grafana/dashboards/deye.json`](grafana/dashboards/deye.json).
