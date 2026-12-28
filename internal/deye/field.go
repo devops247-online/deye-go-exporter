@@ -63,14 +63,25 @@ type Sample struct {
 type Group struct {
 	Blocks []Block
 	Fields []Field
+	Scaled bool // some fields depend on unitRegister, which the first block contains
 }
 
-// Read reads every block of the group, or fails.
+// Read reads every block of the group, or fails. The blocks take several requests, so
+// a scaled group fails when the power unit changed between them.
 func (g *Group) Read(ctx context.Context, r RegisterReader) (Registers, error) {
 	regs := make(Registers)
 	for _, b := range g.Blocks {
 		if err := readBlock(ctx, r, b, regs); err != nil {
 			return nil, err
+		}
+	}
+	if g.Scaled {
+		after := make(Registers)
+		if err := readBlock(ctx, r, Block{Start: unitRegister, Count: 1}, after); err != nil {
+			return nil, err
+		}
+		if before, now := regs[unitRegister], after[unitRegister]; before != now {
+			return nil, fmt.Errorf("the power unit in register %d changed from %d to %d during the read", unitRegister, before, now)
 		}
 	}
 	return regs, nil

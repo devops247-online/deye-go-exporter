@@ -164,3 +164,16 @@ func TestUnknownTransportIsNotTreatedAsSolarman(t *testing.T) {
 		t.Error("want an error for a transport without a client")
 	}
 }
+
+func TestVersionFallsBackToBuildInfo(t *testing.T) {
+	for _, tc := range []struct{ linked, module, want string }{
+		{"v1.2.3", "v9.9.9", "v1.2.3"},
+		{"dev", "v1.2.3", "v1.2.3"},
+		{"dev", "(devel)", "dev"},
+		{"dev", "", "dev"},
+	} {
+		if got := pickVersion(tc.linked, tc.module); got != tc.want {
+			t.Errorf("linked %q, module %q: got %q, want %q", tc.linked, tc.module, got, tc.want)
+		}
+	}
+}

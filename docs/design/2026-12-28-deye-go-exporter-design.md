@@ -129,14 +129,16 @@ gateway :502  <- modbustcp -+                                            /health
   function and byte count.
 - Frames that are not the reply to the current request (heartbeats, late replies)
   are skipped until the request deadline.
-- Any transport or framing error closes the connection; the next poll redials.
+- Any transport or framing error closes the connection; the next poll redials. A
+  connection the device closed while idle is reopened at once, within the same poll.
   Modbus exceptions are returned as typed errors.
 
 ### Polling
 
 - Background loop, every 10 s by default, independent of scrapes.
 - Fast group, every poll: registers 54-114 and 150-192. A snapshot is published only
-  when both reads succeed, so all values belong to the same poll.
+  when both reads succeed, so all values belong to the same poll. Register 54 is read
+  again at the end: if it changed in between, the poll fails.
 - Slow group, at startup and every 5 min: identity 0-23, settings 204-279, BMS limits
   312-315. It runs in the same loop, never in parallel. Its failure is logged and does
   not affect measurements; its values expire after 15 min.
@@ -149,7 +151,8 @@ gateway :502  <- modbustcp -+                                            /health
   with garbage. Another known model makes the process exit with a clear error, unless a
   supported inverter was identified before.
 - A lifetime counter never returns to 0 once it has counted. A first reading of 0, or any
-  other drop, is published only after it has lasted 5 minutes.
+  other drop, is published only after it has lasted 5 minutes. So is a rise faster than
+  50 kW since the last accepted reading.
 - Identity is checked again after every reconnect, since an update may have happened.
 
 ### Registers

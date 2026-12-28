@@ -35,12 +35,13 @@ type Transport struct {
 
 // Reply is what the fake device does with one request.
 type Reply struct {
-	Before    []byte // raw bytes sent ahead of the reply
-	PDU       []byte // framed and sent; nil sends nothing
-	Raw       []byte // sent as is, instead of PDU
-	Fragment  bool   // send one byte per write
-	LateReply []byte // PDU framed as the answer to the previous request, sent first
-	Hangup    bool   // close the connection instead of answering
+	Before      []byte // raw bytes sent ahead of the reply
+	PDU         []byte // framed and sent; nil sends nothing
+	Raw         []byte // sent as is, instead of PDU
+	Fragment    bool   // send one byte per write
+	LateReply   []byte // PDU framed as the answer to the previous request, sent first
+	Hangup      bool   // close the connection instead of answering
+	HangupAfter bool   // answer, then close the connection
 }
 
 // Handler answers a request for count registers from start.
@@ -159,6 +160,9 @@ func serve(t *testing.T, conn net.Conn, transport Transport, handler Handler) {
 				time.Sleep(100 * time.Microsecond)
 			}
 		}
+		if reply.HangupAfter {
+			return
+		}
 	}
 }
 
@@ -253,6 +257,19 @@ func Run(t *testing.T, transport Transport) {
 					t.Errorf("%d connections, want a new one after the error", n)
 				}
 			})
+		}
+	})
+
+	t.Run("reopens a connection the device closed while idle", func(t *testing.T) {
+		r, server := open(t, timeout, func(_, start, count uint16) Reply {
+			return Reply{PDU: DataPDU(start, count, values), HangupAfter: true}
+		})
+		for range 3 {
+			read(t, r)
+			time.Sleep(20 * time.Millisecond) // lets the close arrive
+		}
+		if n := server.Accepted(); n != 3 {
+			t.Errorf("%d connections for 3 reads, want 3", n)
 		}
 	})
 

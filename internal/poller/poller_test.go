@@ -316,6 +316,47 @@ func TestCounterDoesNotGoBack(t *testing.T) {
 	})
 }
 
+func TestCounterDoesNotJump(t *testing.T) {
+	const pv = "deye_pv_kwh_total"
+	synctest.Test(t, func(t *testing.T) {
+		f := start(t, newDevice())
+		f.device.values[97] = 1 // the high word: 6553.6 kWh more
+		pass(10 * time.Second)
+		if got, ok := value(f.State().Fast, pv); ok {
+			t.Errorf("counter jumped to %v", got)
+		}
+		if f.seen.invalid[pv] != 1 {
+			t.Errorf("invalid values = %v, want one for the counter", f.seen.invalid)
+		}
+		f.device.values[97], f.device.values[96] = 0, 1001
+		pass(10 * time.Second)
+		if got, _ := value(f.State().Fast, pv); got != 100.1 {
+			t.Errorf("counter = %v, want 100.1 right after the glitch", got)
+		}
+
+		// Energy counted while the inverter could not be reached is real.
+		f.device.down = true
+		pass(10 * time.Hour)
+		f.device.down = false
+		f.device.values[96] = 1501
+		pass(time.Minute)
+		if got, _ := value(f.State().Fast, pv); got != 150.1 {
+			t.Errorf("counter = %v, want 150.1 after ten hours", got)
+		}
+
+		// A lasting jump is real too, for example a new scale.
+		f.device.values[96] = 15010
+		pass(4 * time.Minute)
+		if got, ok := value(f.State().Fast, pv); ok {
+			t.Errorf("jump to %v accepted too early", got)
+		}
+		pass(2 * time.Minute)
+		if got, _ := value(f.State().Fast, pv); got != 1501 {
+			t.Errorf("counter = %v, want 1501", got)
+		}
+	})
+}
+
 func TestCounterNeverDropsToZero(t *testing.T) {
 	const pv = "deye_pv_kwh_total"
 	synctest.Test(t, func(t *testing.T) {

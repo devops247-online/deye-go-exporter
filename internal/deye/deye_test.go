@@ -157,6 +157,27 @@ func TestUnitRegister(t *testing.T) {
 	}
 }
 
+// steppingReader changes the power unit once the measurements have been read.
+type steppingReader struct{ fakeReader }
+
+func (r steppingReader) ReadHolding(ctx context.Context, start, count uint16) ([]uint16, error) {
+	out, err := r.fakeReader.ReadHolding(ctx, start, count)
+	if start == 150 {
+		r.values[unitRegister] = 10
+	}
+	return out, err
+}
+
+func TestUnitChangeDuringAReadFailsIt(t *testing.T) {
+	r := steppingReader{fakeReader{values: maps.Clone(fastRegisters)}}
+	if _, err := singlePhase.Fast.Read(t.Context(), r); err == nil {
+		t.Error("registers read under two power units were accepted")
+	}
+	if _, err := singlePhase.Fast.Read(t.Context(), r); err != nil {
+		t.Errorf("the next read failed too: %v", err)
+	}
+}
+
 func allRegisters(g *Group, values Registers) Registers {
 	out := make(Registers)
 	for _, b := range g.Blocks {

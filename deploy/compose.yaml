@@ -6,7 +6,9 @@ name: deye
 
 services:
   exporter:
-    build: ..
+    build:
+      context: ..
+      args: {VERSION: v0.1.0-local}
     image: ghcr.io/devops247-online/deye-go-exporter:v0.1.0
     restart: unless-stopped
     read_only: true

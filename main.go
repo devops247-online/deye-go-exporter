@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -32,9 +33,21 @@ const (
 	maxBackoff     = time.Minute
 )
 
-var version = "dev" // set by the linker
+var version = "dev" // set by the linker in releases
+
+// pickVersion prefers the linked version. "go install" does not set one, but the
+// toolchain records the module version.
+func pickVersion(linked, module string) string {
+	if linked != "dev" || module == "" || module == "(devel)" {
+		return linked
+	}
+	return module
+}
 
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = pickVersion(version, info.Main.Version)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:], os.Getenv, os.Stdout)
 	stop()

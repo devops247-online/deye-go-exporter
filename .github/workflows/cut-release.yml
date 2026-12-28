@@ -85,4 +85,3 @@ jobs:
       id-token: write
       attestations: write
       packages: write
-    secrets: inherit

@@ -26,6 +26,7 @@ var singlePhase = Profile{
 	Fast: Group{
 		Blocks: []Block{{Start: 54, Count: 61}, {Start: 150, Count: 43}},
 		Fields: singlePhaseFast(),
+		Scaled: true,
 	},
 	Slow: Group{
 		Blocks: []Block{{Start: 204, Count: 76}, {Start: 312, Count: 4}},

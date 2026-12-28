@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/devops247-online/deye-go-exporter/internal/modbus"
@@ -55,7 +56,13 @@ func (c *Client) ReadHolding(ctx context.Context, start, count uint16) ([]uint16
 	if err != nil {
 		return nil, err
 	}
+	reused := c.conn != nil
 	values, err := c.exchange(ctx, pdu, count)
+	if reused && closedByPeer(err) && ctx.Err() == nil {
+		// The logger drops idle connections; that says nothing about the inverter.
+		_ = c.Close()
+		values, err = c.exchange(ctx, pdu, count)
+	}
 	if err == nil {
 		return values, nil
 	}
@@ -69,6 +76,10 @@ func (c *Client) ReadHolding(ctx context.Context, start, count uint16) ([]uint16
 		err = ctx.Err()
 	}
 	return nil, fmt.Errorf("read registers %d+%d: %w", start, count, err)
+}
+
+func closedByPeer(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
 func (c *Client) exchange(ctx context.Context, pdu []byte, count uint16) ([]uint16, error) {

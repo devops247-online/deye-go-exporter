@@ -20,6 +20,10 @@ const (
 	// How long a doubtful lifetime counter is held back. Any wrong low value would look
 	// like a counter reset and add the whole lifetime total to every increase() across it.
 	counterHold = 5 * time.Minute
+	// A lifetime counter cannot rise faster than a home connection delivers energy. The
+	// slack covers short intervals and the counter's own steps.
+	maxCounterKW    = 50
+	counterSlackKWh = 1
 )
 
 // State is one consistent view of the inverter. It is never modified after it is published.
@@ -61,6 +65,7 @@ type Poller struct {
 type counter struct {
 	last  float64
 	known bool      // last has been published
+	at    time.Time // when last was read
 	since time.Time // start of the current run of doubtful readings; zero if none
 }
 
@@ -226,17 +231,22 @@ func (p *Poller) holdCounters(samples []deye.Sample) []deye.Sample {
 }
 
 // accept reports whether v may be published. A counter that has counted never returns
-// to 0. A first 0 or another drop is real only if it lasts.
+// to 0. A first 0, another drop or an impossibly fast rise is real only if it lasts.
 func (c *counter) accept(v float64, now time.Time) bool {
-	if v < c.last || (v == 0 && !c.known) {
+	doubtful := v == 0
+	if c.known {
+		limit := c.last + now.Sub(c.at).Hours()*maxCounterKW + counterSlackKWh
+		doubtful = v < c.last || v > limit
+	}
+	if doubtful {
 		if c.since.IsZero() {
 			c.since = now
 		}
-		if (v == 0 && c.known) || now.Sub(c.since) < counterHold {
+		if (c.known && v == 0) || now.Sub(c.since) < counterHold {
 			return false
 		}
 	}
-	*c = counter{last: v, known: true}
+	*c = counter{last: v, known: true, at: now}
 	return true
 }
 
