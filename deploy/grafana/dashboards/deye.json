@@ -217,7 +217,7 @@
       "id": 19,
       "type": "stat",
       "title": "Inverter losses",
-      "description": "Solar + grid + battery - house load: what the inverter uses itself and loses in conversion. Calculated, so it includes the measuring error. Not valid while something is connected to the generator port.",
+      "description": "Solar + grid + battery - house load: what the inverter uses itself and loses in conversion. The percentage is the share of all incoming power (solar, grid import, battery discharge); it is high at low power because part of the losses is constant. Calculated, so it includes the measuring error. Not valid while something is connected to the generator port.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -235,8 +235,19 @@
             "uid": "prometheus"
           },
           "expr": "sum(deye_pv_power_watts) + sum(deye_grid_power_watts) + sum(deye_battery_power_watts) - sum(deye_load_power_watts)",
-          "legendFormat": "",
+          "legendFormat": "Losses",
           "refId": "A",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(deye_pv_power_watts) + sum(deye_grid_power_watts) + sum(deye_battery_power_watts) - sum(deye_load_power_watts)) / (sum(deye_pv_power_watts) + clamp_min(sum(deye_grid_power_watts), 0) + clamp_min(sum(deye_battery_power_watts), 0))",
+          "legendFormat": "Share of input",
+          "refId": "B",
           "instant": true,
           "range": false
         }
@@ -250,7 +261,24 @@
             "fixedColor": "text"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share of input"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {
@@ -260,7 +288,8 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "textMode": "value"
+        "textMode": "value",
+        "orientation": "vertical"
       }
     },
     {

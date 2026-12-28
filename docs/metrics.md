@@ -124,6 +124,9 @@ increase(deye_grid_import_kwh_total[24h])
 # Share of the time without grid during the last 30 days
 1 - avg_over_time((deye_grid_voltage_volts > bool 100)[30d:1m])
 
+# Inverter losses during the last 24 hours, as a share of all incoming energy
+1 - (increase(deye_load_kwh_total[24h]) + increase(deye_grid_export_kwh_total[24h]) + increase(deye_battery_charge_kwh_total[24h])) / (increase(deye_pv_kwh_total[24h]) + increase(deye_grid_import_kwh_total[24h]) + increase(deye_battery_discharge_kwh_total[24h]))
+
 # The work mode changed during the last hour
 count(last_over_time(deye_setting_info{setting="work_mode"}[1h])) > 1
 ```
