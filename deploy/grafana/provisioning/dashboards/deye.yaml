@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: deye
+    folder: Energy
+    options:
+      path: /etc/grafana/dashboards

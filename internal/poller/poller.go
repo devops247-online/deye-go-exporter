@@ -95,7 +95,7 @@ func (p *Poller) Run(ctx context.Context) error {
 			}
 			failures++
 			wait = p.backoff(failures)
-			p.log.Warn("reading the inverter failed", "error", err, "failures", failures, "retry_in", wait.Round(time.Millisecond))
+			p.log.Warn("reading the inverter failed", "error", err, "failures", failures, "retry_in", wait.Round(time.Millisecond).String())
 		} else {
 			if failures > 0 {
 				p.log.Info("the inverter answers again", "failures", failures)

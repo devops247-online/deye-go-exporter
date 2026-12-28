@@ -1,0 +1,72 @@
+# Three alerts. Choose where they are sent in Grafana: Alerting > Contact points.
+# Grid alerts reach you only if the router, the logger and this host have backup power.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: inverter
+    folder: Energy
+    interval: 30s
+    rules:
+      - uid: deye-grid-lost
+        title: Grid lost
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The grid voltage is below 100 V: the house runs on the battery."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 60, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: "deye_grid_voltage_volts < bool 100"}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+      - uid: deye-battery-low
+        title: Battery low
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The battery is below 20 %."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 60, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: "deye_battery_soc_percent < bool 20"}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+      - uid: deye-no-data
+        title: Inverter not responding
+        condition: C
+        for: 5m
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: "There has been no fresh inverter data for 5 minutes. Check the logger, the network and the exporter."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 60, to: 0}
+            datasourceUid: prometheus
+            model: {refId: A, instant: true, expr: "1 - deye_up"}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
