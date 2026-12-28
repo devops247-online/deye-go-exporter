@@ -152,9 +152,6 @@ check_trivy() {
 	}
 	banner "Trivy (Aqua Security)" "$TRIVY_VERSION" \
 		"https://github.com/aquasecurity/trivy" "GATE: fixable HIGH/CRITICAL, secrets, licenses"
-	# Test fixtures contain fake, token-shaped strings on purpose; the secret
-	# scanner allows them through trivy-secret.yaml, every other scanner still
-	# sees them.
 	# An empty DOCKER_CONFIG makes the DB download anonymous, as in CI, so
 	# stale registry credentials on a workstation cannot break it.
 	local docker_config
@@ -163,7 +160,6 @@ check_trivy() {
 		--scanners vuln,misconfig,secret,license --severity HIGH,CRITICAL \
 		--ignore-unfixed --license-full --exit-code 3 --no-progress \
 		--skip-dirs bin --skip-dirs dist \
-		--secret-config trivy-secret.yaml \
 		--db-repository "$TRIVY_DB_REPOSITORIES"
 	local rc=$?
 	rm -rf "$docker_config"
