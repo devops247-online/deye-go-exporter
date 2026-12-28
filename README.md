@@ -99,6 +99,23 @@ Each variable has a flag, for example `-poll-interval`; flags win.
 | `DEYE_LISTEN_ADDR` | `:9105` | HTTP address; there is no authentication, keep it on a trusted network |
 | `DEYE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
+## Security
+
+The exporter needs no login or password. Port 8899 of the logger has none: the serial number is
+all a client needs.
+
+- **Change the default password of the logger's web page.** The exporter does not use that page, so
+  nothing has to be configured here. Note the serial number first: the status page asks for the
+  password.
+- **That password does not protect port 8899.** Anyone on the network who knows the serial number
+  can read the inverter and, with other software, change its settings. Never forward the port to
+  the internet, keep guests on another network and, if your router can do it, let only the
+  exporter's host reach the logger.
+- **Treat the serial number of the logger like a password.** The exporter never writes it to its
+  log, its errors or the `-probe` output.
+- `/metrics` has no authentication and shows how much power the house uses, which also tells
+  whether anyone is at home. The examples here open it on the local host only.
+
 ## Endpoints
 
 | Path | |
