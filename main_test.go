@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devops247-online/deye-go-exporter/internal/config"
 	"github.com/devops247-online/deye-go-exporter/internal/solarman/solarmantest"
 	"github.com/devops247-online/deye-go-exporter/internal/transporttest"
 )
@@ -155,5 +156,11 @@ func TestVersionFlagNeedsNoSettings(t *testing.T) {
 	}
 	if !strings.HasPrefix(out.String(), "deye-go-exporter ") {
 		t.Errorf("got %q", out)
+	}
+}
+
+func TestUnknownTransportIsNotTreatedAsSolarman(t *testing.T) {
+	if _, err := newReader(config.Config{Transport: "modbus-tcp"}); err == nil {
+		t.Error("want an error for a transport without a client")
 	}
 }

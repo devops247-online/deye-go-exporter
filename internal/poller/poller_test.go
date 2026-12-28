@@ -305,15 +305,80 @@ func TestCounterDoesNotGoBack(t *testing.T) {
 
 		// A lasting drop is a real one, for example a replaced inverter.
 		f.device.values[96] = 5
-		pass(28 * 10 * time.Second)
+		pass(5 * time.Minute)
 		if got, ok := value(f.State().Fast, pv); ok {
 			t.Errorf("lower value %v accepted too early", got)
 		}
-		pass(2 * 10 * time.Second)
+		pass(10 * time.Second)
 		if got, _ := value(f.State().Fast, pv); got != 0.5 {
-			t.Errorf("counter = %v, want 0.5 after 30 lower readings", got)
+			t.Errorf("counter = %v, want 0.5 after 5 minutes", got)
 		}
 	})
+}
+
+func TestCounterNeverDropsToZero(t *testing.T) {
+	const pv = "deye_pv_kwh_total"
+	synctest.Test(t, func(t *testing.T) {
+		f := start(t, newDevice())
+		f.device.values[96] = 0
+		for range 60 {
+			pass(time.Minute)
+			if got, ok := value(f.State().Fast, pv); ok {
+				t.Fatalf("counter published as %v while the inverter reports 0", got)
+			}
+		}
+	})
+}
+
+func TestCounterStartingAtZeroIsHeldBack(t *testing.T) {
+	const pv, export = "deye_pv_kwh_total", "deye_grid_export_kwh_total"
+	synctest.Test(t, func(t *testing.T) {
+		d := newDevice()
+		d.values[96] = 0 // still booting
+		f := start(t, d)
+		if got, ok := value(f.State().Fast, pv); ok {
+			t.Errorf("first reading %v was published", got)
+		}
+		d.values[96] = 1000
+		pass(10 * time.Second)
+		if got, _ := value(f.State().Fast, pv); got != 100 {
+			t.Errorf("counter = %v, want 100", got)
+		}
+		// A site that never exports has a real 0, which must appear in the end.
+		pass(5 * time.Minute)
+		if got, ok := value(f.State().Fast, export); !ok || got != 0 {
+			t.Errorf("export = %v (present: %v), want 0", got, ok)
+		}
+		if len(f.seen.invalid) != 0 {
+			t.Errorf("invalid values = %v, want none", f.seen.invalid)
+		}
+	})
+}
+
+func TestGarbageIdentityAfterAGoodOneIsRetried(t *testing.T) {
+	for name, garbage := range map[string]map[uint16]uint16{
+		"another known type": {0: 2},
+		"another rating":     {17: 2},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			f := start(t, newDevice())
+			good := maps.Clone(f.device.values)
+			f.device.down = true
+			pass(10 * time.Second)
+			f.device.down = false
+			maps.Copy(f.device.values, garbage)
+			pass(2 * time.Minute)
+			select {
+			case err := <-f.done:
+				t.Fatalf("%s: Run ended with %v", name, err)
+			default:
+			}
+			maps.Copy(f.device.values, good)
+			f.device.values[184] = 70
+			pass(time.Minute)
+			wantSOC(t, f, 70)
+		})
+	}
 }
 
 func TestCancelEndsRun(t *testing.T) {

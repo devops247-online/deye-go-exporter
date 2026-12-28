@@ -1,4 +1,5 @@
 # Three alerts. Choose where they are sent in Grafana: Alerting > Contact points.
+# A firing alert keeps firing when the data disappears, instead of reporting a recovery.
 # Grid alerts reach you only if the router, the logger and this host have backup power.
 apiVersion: 1
 groups:
@@ -11,7 +12,7 @@ groups:
         title: Grid lost
         condition: C
         for: 1m
-        noDataState: OK
+        noDataState: KeepLast
         execErrState: Error
         annotations:
           summary: "The grid voltage is below 100 V: the house runs on the battery."
@@ -32,7 +33,7 @@ groups:
         title: Battery low
         condition: C
         for: 5m
-        noDataState: OK
+        noDataState: KeepLast
         execErrState: Error
         annotations:
           summary: "The battery is below 20 %."

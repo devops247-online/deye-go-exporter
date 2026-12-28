@@ -55,7 +55,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		_, err := fmt.Fprintln(stdout, "deye-go-exporter", version, runtime.Version())
 		return err
 	}
-	reader := newReader(cfg)
+	reader, err := newReader(cfg)
+	if err != nil {
+		return err
+	}
 	defer func() { _ = reader.Close() }()
 	if cfg.Probe {
 		return probe(ctx, reader, stdout)
@@ -63,14 +66,16 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	return serve(ctx, cfg, reader, slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
 }
 
-// newReader opens the configured transport. Another one needs a case here, its
-// default port in the config package, and nothing else above it.
-func newReader(cfg config.Config) deye.RegisterReader {
+// newReader opens the configured transport. Another one needs a case here and one in
+// the config package, for its default port and settings; nothing else above it changes.
+func newReader(cfg config.Config) (deye.RegisterReader, error) {
 	switch cfg.Transport {
-	default: // config accepts only known transports
+	case config.TransportSolarman:
 		return solarman.New(solarman.Config{
 			Addr: cfg.Addr, Serial: cfg.LoggerSerial, Unit: cfg.ModbusID, Timeout: requestTimeout,
-		})
+		}), nil
+	default:
+		return nil, fmt.Errorf("transport %q has no client", cfg.Transport)
 	}
 }
 

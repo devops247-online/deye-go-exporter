@@ -109,12 +109,14 @@ func parse(values map[string]string) (Config, error) {
 		return cfg, fmt.Errorf("DEYE_ADDR: %w", err)
 	}
 
-	// The parse error would repeat the serial, so it is left out.
-	serial, err := strconv.ParseUint(values["DEYE_LOGGER_SERIAL"], 10, 32)
-	if err != nil || serial == 0 {
-		return cfg, errors.New("DEYE_LOGGER_SERIAL: set it to the serial number of the logger, digits only")
+	if cfg.Transport == TransportSolarman {
+		// The parse error would repeat the serial, so it is left out.
+		serial, err := strconv.ParseUint(values["DEYE_LOGGER_SERIAL"], 10, 32)
+		if err != nil || serial == 0 {
+			return cfg, errors.New("DEYE_LOGGER_SERIAL: set it to the serial number of the logger, digits only")
+		}
+		cfg.LoggerSerial = uint32(serial)
 	}
-	cfg.LoggerSerial = uint32(serial)
 
 	id, err := strconv.ParseUint(values["DEYE_MODBUS_ID"], 10, 8)
 	if err != nil || id < 1 || id > 247 {

@@ -56,7 +56,7 @@ Kept, because it is right:
 - The device identifies itself before anything is decoded; a wrong register map reads
   successfully and yields plausible nonsense.
 - Register 54 states the step of the AC power registers (1 W or 10 W). It can change with
-  a firmware update, so it is read in the same block as the values and applied to them.
+  a firmware update, so it is read in every poll and applied to the values of that poll.
 - A snapshot is complete or discarded; any transport error drops the connection.
 - Firmware versions are exposed and a change is logged.
 - Liveness and readiness are separate; readiness follows data age, not the last poll.
@@ -144,9 +144,12 @@ gateway :502  <- modbustcp -+                                            /health
 - The snapshot expires after 30 s by default. The inverter series then disappear
   and `deye_up` becomes 0.
 - Startup reads register 0 (device type) and 16-17 (rated power, 0.1 W, low word
-  first). An unreachable logger or type 0x0000 (unknown) is retried forever. Any other
-  unsupported type, or a rating of 12 kW and above, makes the process exit with a clear
-  error. Accepted types: 0x0003 and 0x0300.
+  first). Accepted are types 0x0003 and 0x0300 below 12 kW. An unreachable logger, an
+  unknown type or an implausible rating is retried forever: a restarting inverter answers
+  with garbage. Another known model makes the process exit with a clear error, unless a
+  supported inverter was identified before.
+- A lifetime counter never returns to 0 once it has counted. A first reading of 0, or any
+  other drop, is published only after it has lasted 5 minutes.
 - Identity is checked again after every reconnect, since an update may have happened.
 
 ### Registers

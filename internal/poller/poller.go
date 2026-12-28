@@ -17,10 +17,9 @@ import (
 const (
 	firstBackoff = 2 * time.Second
 	slowRetry    = time.Minute
-	// A lifetime counter may only go down after this many lower readings in a row.
-	// Zeros from a restarting inverter would otherwise look like a counter reset and
-	// add the whole lifetime total to every increase() across it.
-	lowerReadings = 30
+	// How long a doubtful lifetime counter is held back. Any wrong low value would look
+	// like a counter reset and add the whole lifetime total to every increase() across it.
+	counterHold = 5 * time.Minute
 )
 
 // State is one consistent view of the inverter. It is never modified after it is published.
@@ -61,7 +60,8 @@ type Poller struct {
 
 type counter struct {
 	last  float64
-	lower int
+	known bool      // last has been published
+	since time.Time // start of the current run of doubtful readings; zero if none
 }
 
 // New returns a poller; Run starts it.
@@ -90,7 +90,9 @@ func (p *Poller) Run(ctx context.Context) error {
 		if err != nil {
 			p.profile = nil
 			var unsupported *deye.UnsupportedError
-			if errors.As(err, &unsupported) {
+			// Once identified, the inverter cannot turn into another model: that is
+			// garbage from a restart, and worth another try.
+			if errors.As(err, &unsupported) && p.state.Load().Identity == nil {
 				return err
 			}
 			failures++
@@ -200,7 +202,7 @@ func (p *Poller) decode(g *deye.Group, regs deye.Registers) ([]deye.Sample, erro
 	return samples, nil
 }
 
-// holdCounters leaves out lifetime counters that went down.
+// holdCounters leaves out lifetime counters that cannot be trusted yet.
 func (p *Poller) holdCounters(samples []deye.Sample) []deye.Sample {
 	kept := samples[:0]
 	for _, s := range samples {
@@ -211,18 +213,31 @@ func (p *Poller) holdCounters(samples []deye.Sample) []deye.Sample {
 				c = &counter{}
 				p.counters[series] = c
 			}
-			if s.Value < c.last {
-				c.lower++
-				if c.lower < lowerReadings {
+			if !c.accept(s.Value, time.Now()) {
+				if c.known {
 					p.observer.InvalidValue(series)
-					continue
 				}
+				continue
 			}
-			c.last, c.lower = s.Value, 0
 		}
 		kept = append(kept, s)
 	}
 	return kept
+}
+
+// accept reports whether v may be published. A counter that has counted never returns
+// to 0. A first 0 or another drop is real only if it lasts.
+func (c *counter) accept(v float64, now time.Time) bool {
+	if v < c.last || (v == 0 && !c.known) {
+		if c.since.IsZero() {
+			c.since = now
+		}
+		if (v == 0 && c.known) || now.Sub(c.since) < counterHold {
+			return false
+		}
+	}
+	*c = counter{last: v, known: true}
+	return true
 }
 
 // update publishes a changed copy of the state. Only Run calls it.
