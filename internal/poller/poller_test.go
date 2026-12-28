@@ -191,6 +191,27 @@ func TestShortFailureRecoversBeforeDataExpires(t *testing.T) {
 	})
 }
 
+func TestRecoveryResetsTheBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := start(t, newDevice())
+		f.device.down = true
+		pass(10 * time.Minute)
+		f.device.down = false
+		pass(time.Minute)
+		// One more short failure must be retried within seconds, not a minute.
+		bad, good := f.seen.bad, f.seen.good
+		f.device.down = true
+		for f.seen.bad == bad {
+			pass(time.Second)
+		}
+		f.device.down = false
+		pass(3 * time.Second)
+		if f.seen.bad != bad+1 || f.seen.good == good {
+			t.Errorf("%d failures and %d good polls, want a quick recovery from one failure", f.seen.bad-bad, f.seen.good-good)
+		}
+	})
+}
+
 func TestPartialFailureKeepsPreviousState(t *testing.T) {
 	for _, block := range []uint16{54, 150} {
 		synctest.Test(t, func(t *testing.T) {
