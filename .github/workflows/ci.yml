@@ -171,7 +171,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7  # as in release.yml
-          push: ${{ env.PUBLISH }}
+          outputs: type=image,push=${{ env.PUBLISH }},oci-mediatypes=true,compression=zstd,compression-level=22,force-compression=true
           provenance: false
           tags: ghcr.io/${{ github.repository }}:latest
           build-args: VERSION=main-${{ github.sha }}

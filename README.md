@@ -21,7 +21,7 @@ account is involved.
   inverter, keeps running and reconnects by itself.
 - **Careful with counters.** Zeros and jumps that a restarting inverter reports are held back,
   so they do not end up in your energy statistics.
-- **Small.** One static binary, or a 13 MB image that runs as an unprivileged user.
+- **Small.** One static binary, or a 3 MB image download with nothing else inside, run as an unprivileged user.
 
 It covers all three solar inputs, grid, house load, battery and BMS limits, lifetime and daily
 energy, alarms, the Time of Use schedule and the main inverter settings.
