@@ -176,6 +176,10 @@ jobs:
           tags: ghcr.io/${{ github.repository }}:latest
           build-args: VERSION=main-${{ github.sha }}
           labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=main
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.licenses=MIT
+          # GitHub shows the description of a multi-platform image from its index.
+          annotations: |
+            index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            index:org.opencontainers.image.description=Read-only Prometheus exporter for single-phase Deye hybrid inverters, over the local Solarman logger
+            index:org.opencontainers.image.licenses=MIT

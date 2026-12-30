@@ -10,6 +10,12 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
 
 # Nothing but the binary: it opens plain TCP connections and needs no other files.
 FROM scratch
+# The version and the commit are added by the workflows.
+LABEL org.opencontainers.image.title="deye-go-exporter" \
+      org.opencontainers.image.description="Read-only Prometheus exporter for single-phase Deye hybrid inverters, over the local Solarman logger" \
+      org.opencontainers.image.source="https://github.com/devops247-online/deye-go-exporter" \
+      org.opencontainers.image.documentation="https://github.com/devops247-online/deye-go-exporter#readme" \
+      org.opencontainers.image.licenses="MIT"
 COPY --from=build /out/deye-go-exporter /deye-go-exporter
 USER 65532:65532
 EXPOSE 9105
