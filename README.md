@@ -68,6 +68,11 @@ docker run -d --name deye-go-exporter --restart unless-stopped \
 curl http://127.0.0.1:9105/metrics
 ```
 
+| Tag | |
+|---|---|
+| `v0.1.0` and so on | a release; it never changes, use it for a permanent installation |
+| `latest` | the newest state of `main` that passed all checks; it may be ahead of the last release |
+
 The same image name works everywhere; Docker picks the right build:
 
 | Machine | Build |

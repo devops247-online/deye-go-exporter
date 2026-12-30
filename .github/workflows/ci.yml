@@ -12,7 +12,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# lint -> security -> image (build, run, scrape) -> everything else
+# lint -> security -> image (build, run, scrape) -> tests -> publish "latest"
 jobs:
   lint:
     runs-on: ubuntu-26.04
@@ -86,20 +86,6 @@ jobs:
       - name: build
         run: go build -trimpath -o /dev/null .
 
-  image-platforms:
-    # Builds what a release publishes, for PCs, Macs and Raspberry Pi. Nothing is
-    # pushed, and only the image job runs the result.
-    needs: image
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64,linux/arm/v7  # as in release.yml
-          push: false
-
   release-dry-run:
     needs: image
     runs-on: ubuntu-26.04
@@ -161,3 +147,35 @@ jobs:
           fi
           git commit -m "coverage ${PCT}% for ${GITHUB_SHA::7}"
           git push origin badges
+
+  publish-latest:
+    # Builds the image for PCs, Macs and Raspberry Pi. A push to main publishes it
+    # as "latest", a pull request only builds it. Version tags come from release.yml.
+    needs: [test, release-dry-run]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write  # push to GHCR
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7  # as in release.yml
+          push: ${{ env.PUBLISH }}
+          provenance: false
+          tags: ghcr.io/${{ github.repository }}:latest
+          build-args: VERSION=main-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
