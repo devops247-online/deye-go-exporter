@@ -68,6 +68,17 @@ docker run -d --name deye-go-exporter --restart unless-stopped \
 curl http://127.0.0.1:9105/metrics
 ```
 
+The same image name works everywhere; Docker picks the right build:
+
+| Machine | Build |
+|---|---|
+| Linux PC or server | `linux/amd64`, `linux/arm64` |
+| Raspberry Pi 3, 4, 5 with a 64-bit system | `linux/arm64` |
+| Raspberry Pi 2 or newer with a 32-bit system | `linux/arm/v7` |
+| Mac with Docker Desktop | `linux/arm64` (Apple silicon), `linux/amd64` (Intel) |
+
+Raspberry Pi 1 and Zero (first generation) are not supported.
+
 Or build it with Go: `make build`.
 
 Then let Prometheus scrape it:
