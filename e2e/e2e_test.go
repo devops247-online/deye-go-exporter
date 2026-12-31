@@ -163,7 +163,8 @@ func TestStack(t *testing.T) {
 }
 
 // checkDashboard reads the dashboard and the alerts from Grafana and runs every
-// panel query. The tiles at the top must all have a value.
+// panel query. The tiles at the top must all have a value; some have one query for each
+// direction of the power, of which only one gives a value.
 func checkDashboard(t *testing.T, grafana string, prom prometheus) {
 	t.Helper()
 	login := strings.Replace(grafana, "http://", "http://admin:"+password+"@", 1)
@@ -184,14 +185,17 @@ func checkDashboard(t *testing.T, grafana string, prom prometheus) {
 	})
 	queries := 0
 	for _, panel := range reply.Dashboard.Panels {
+		found := 0
 		for _, target := range panel.Targets {
 			queries++
 			values, err := prom.query(target.Expr)
 			if err != nil {
 				t.Errorf("panel %q: %v", panel.Title, err)
-			} else if panel.Type == "stat" && len(values) != 1 {
-				t.Errorf("tile %q: %s has %d values, want 1", panel.Title, target.Expr, len(values))
 			}
+			found += len(values)
+		}
+		if panel.Type == "stat" && found == 0 {
+			t.Errorf("tile %q has no value", panel.Title)
 		}
 	}
 	if queries == 0 {
